@@ -44,7 +44,7 @@ const SCOOTERS = [
   { id: 'ev', ut: 3, name: '번개 E', price: 320000, top: 31, acc: 18, handle: 2.5, tank: 9, cd: 4, color: '#22b07d', desc: '전기 모터, 가속과 코너링 최상' },
   { id: 'rx', ut: 5, name: '황금 로켓', price: 0, dia: 200, top: 35, acc: 21, handle: 2.8, tank: 11, cd: 3, shield: 1, color: '#ffb020', desc: '스테이지마다 사고 1번은 보호막이 막아 줘요' },
   { id: 'sx', ut: 7, name: '은하 크루저', price: 0, dia: 500, top: 37, acc: 23, handle: 3.0, tank: 12, cd: 2, shield: 2, auto: .15, color: '#7c5cff', desc: '사고 2번까지 보호막 + 15% 확률 자율 회피. 부스터 쿨타임 2초' },
-  { id: 'wing', ut: 9, name: '스카이 윙', price: 0, dia: 1000, top: 39, acc: 25, handle: 3.2, tank: 14, cd: 1, shield: 2, fly: true, auto: .25, color: '#4fd8ff', desc: '부스터로 하늘을 날아 점프! 사고 2번 보호막 + 25% 확률 자율 회피, 쿨타임 1초' },
+  { id: 'wing', ut: 9, name: '스카이 윙', price: 0, dia: 1000, top: 39, acc: 25, handle: 3.2, tank: 14, cd: 1, shield: 2, fly: true, flyTip: '부스터를 빠르게 두 번 누르면 하늘을 날아요', auto: .25, color: '#4fd8ff', desc: '부스터를 빠르게 두 번 누르면 하늘을 날아요(날면서 방향 조절 가능)! 사고 2번 보호막 + 25% 확률 자율 회피, 쿨타임 1초' },
 ];
 const PHONES = [
   { id: '3g', name: '3G 폴더 감성', fee: 15000, lag: 3.2, tap: 1.4, sorts: ['new'] },
@@ -1297,22 +1297,32 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { keys[e.code] = false; });
 // 부스터: 스테이지 3부터, 스쿠터를 탄 상태에서 Shift(모바일: 부스터 버튼)를 누르고 있는 동안
 let boostHeld = false;
+// 스카이 윙: 부스터 한 번 = 부스터, 빠르게 두 번 = 비행
+let boostTapAt = 0;
+function boostTap() { const now = performance.now(); if (now - boostTapAt < 380) { game.flyReq = game.t; boostTapAt = 0; } else boostTapAt = now; }
+addEventListener('keydown', e => { if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) boostTap(); });
 // 스카이 윙: 부스터를 누르면 앞으로 하늘을 날아 점프 → 마지막엔 분사하며 천천히 수직 착지
 function landOk(x, z) { const W = N * S; if (x < 2 || z < 2 || x > W - 2 || z > W - 2) return false; const p = new THREE.Vector3(x, 0, z); return !collideRects(p.clone(), city.blocks, .9) && !collideRects(p, city.builds, .9); }
 function startFly(sc) {
   const fx = Math.sin(game.head), fz = Math.cos(game.head); let d = 46;
   while (d > 12 && !landOk(game.pos.x + fx * d, game.pos.z + fz * d)) d -= 2;
   if (d <= 12) return;
-  game.fly = { t: 0, d: 2.6, sx: game.pos.x, sz: game.pos.z, ex: game.pos.x + fx * d, ez: game.pos.z + fz * d, h: 13 };
+  game.fly = { t: 0, d: 2.6, hs: d / (2.6 * .75) * .96, h: 13, extra: 0 };
   game.invul = Math.max(game.invul || 0, 3); play('maximize_006', 1); hype('하늘로 날아올라!', 'go', 1400); highlight('fly', '스카이 윙으로 하늘을 날다!', .6);
 }
 function tickFly(dt) {
   const F = game.fly; F.t += dt; const k = Math.min(1, F.t / F.d);
-  const kx = k < .75 ? (k / .75) * .96 : .96 + (k - .75) / .25 * .04; // 날아가다가 마지막 25%는 거의 제자리에서 내려옴
-  const y = k < .75 ? Math.sin(k / .75 * Math.PI / 2) * F.h : F.h * Math.pow(1 - (k - .75) / .25, 1.6); // 착지는 분사로 천천히
-  game.pos.x = lerp(F.sx, F.ex, kx); game.pos.z = lerp(F.sz, F.ez, kx); game.pos.y = .3 + y; game.flyY = y;
-  game.v = k < .75 ? Math.max(game.v, 18) : game.v * Math.max(0, 1 - dt * 4);
-  if (k >= 1) { game.fly = null; game.flyY = 0; game.pos.y = .3; game.boost.cd = (SCOOTERS.find(s => s.id === P.scoot) || {}).cd || 1; play('drop_002', .5); game.shake = .25; game.invul = Math.max(game.invul || 0, .6); }
+  // 비행 중에도 방향키/스틱으로 방향을 바꿀 수 있음(바라보는 쪽으로 날아감). 내려앉을 곳이 길이 아니면 낮게 떠서 조금 더 감
+  const hs = k < .75 ? F.hs : F.hs * .12 * (1 - (k - .75) / .25) + (k >= 1 ? 6 : 0);
+  const nx = game.pos.x + Math.sin(game.head) * hs * dt, nz = game.pos.z + Math.cos(game.head) * hs * dt, Wm = N * S;
+  game.pos.x = clamp(nx, 3, Wm - 3); game.pos.z = clamp(nz, 3, Wm - 3);
+  let y = k < .75 ? Math.sin(k / .75 * Math.PI / 2) * F.h : F.h * Math.pow(1 - (k - .75) / .25, 1.6);
+  if (k >= 1 && !landOk(game.pos.x, game.pos.z) && F.extra < 3) { F.extra += dt; y = 1.6; } // 길 위까지 낮게 활공
+  game.pos.y = .3 + y; game.flyY = y; game.invul = Math.max(game.invul || 0, .3);
+  game.v = k < .75 ? Math.max(game.v, 18) : Math.max(game.v * Math.max(0, 1 - dt * 4), k >= 1 ? 6 : 0);
+  if (k >= 1 && !landOk(game.pos.x, game.pos.z) && F.extra >= 3) { // 그래도 길이 없으면 가장 가까운 길로
+    outer: for (let r = 2; r < 40; r += 2) for (let a = 0; a < 16; a++) { const x = game.pos.x + Math.cos(a / 16 * Math.PI * 2) * r, z = game.pos.z + Math.sin(a / 16 * Math.PI * 2) * r; if (landOk(x, z)) { game.pos.x = x; game.pos.z = z; break outer; } } }
+  if (k >= 1 && (landOk(game.pos.x, game.pos.z) || F.extra >= 3)) { game.fly = null; game.flyY = 0; game.pos.y = .3; game.boost.cd = (SCOOTERS.find(s => s.id === P.scoot) || {}).cd || 1; play('drop_002', .5); game.shake = .25; game.invul = Math.max(game.invul || 0, .6); }
 }
 const boostOk = () => game.mode === 'play' && game.riding && !game.tut && !game.crash && (game.stageDef?.id || 0) >= 3;
 function renderBoost() {
@@ -1372,7 +1382,7 @@ function tickUTurn(dt) {
   if (e >= 1) { game.uturn = null; game.v = Math.max(3, U.v0 * .6); }
 }
 { const bb = $('#bBoost'); const up = () => { boostHeld = false; };
-  bb.addEventListener('pointerdown', e => { boostHeld = true; bb.setPointerCapture(e.pointerId); e.preventDefault(); });
+  bb.addEventListener('pointerdown', e => { boostTap(); boostHeld = true; bb.setPointerCapture(e.pointerId); e.preventDefault(); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => bb.addEventListener(n, up)); bb.addEventListener('contextmenu', e => e.preventDefault()); }
 // 일시정지: 클리어 조건·시각·소리·그만하기는 여기로 모음
 function setPause(on) {
@@ -2454,8 +2464,7 @@ function accident(kind, why) {
   const sc0 = SCOOTERS.find(s => s.id === P.scoot);
   if (sc0 && sc0.shield && game.run && (game.run.shieldUsed || 0) < sc0.shield) {
     game.run.shieldUsed = (game.run.shieldUsed || 0) + 1; game.invul = 3.5; if (game.order) game.order.bumps++;
-    play('drop_002', .8); play('maximize_006', 1); hype('보호막 발동! 한 번 살았다!', 'go', 2000); game.shake = .8;
-    const fl = $('#hurt'); if (fl) { fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on'); }
+    shieldFx(); game.shake = .5;
     highlight('shield', '보호막이 막아 준 사고', .2); renderShield(); return;
   }
   game.accident = { t: 0, kind }; game.accAt = game.t; if (game.intro) { game.intro = null; } $('#hypeB').classList.remove('on'); game.slowmo = 1.1; game.phoneOpen = false; $('#phone').classList.remove('on'); document.body.classList.remove('phoneOn');
@@ -2465,6 +2474,39 @@ function accident(kind, why) {
   const b = $('#accB'); b.innerHTML = `<b class="hype">앗! 교통사고가 났어요!</b><small>${esc(why)}</small>${rewindReady() ? rewindBtn("aRw") : ""}`; b.className = 'on'; if ($('#aRw')) $('#aRw').onclick = useRewind;
   setTimeout(() => charSay('hit'), 500);
   const at = game.accAt; setTimeout(() => { if (!game.accident || game.accAt !== at) return; b.className = ''; window.stageFail && stageFail(why, true); }, rewindReady() ? 4200 : 2900); // 되감기를 쓸 수 있으면 조금 더 기다림
+}
+// 보호막 발동 연출: 캐릭터를 감싼 하늘색 방울이 펑 터지고, 좌측 하단에서 스쿠터가 나와 말풍선, 성우 '보호막 발동!'
+let shieldMesh = null;
+const scootShot = {};
+function scootThumb(id) {
+  if (scootShot[id]) return scootShot[id];
+  try {
+    const def = SCOOTERS.find(x => x.id === id), sc2 = new THREE.Scene(), m = makeScooter(def), sz = 256;
+    sc2.add(m, new THREE.HemisphereLight(0xffffff, 0x8899bb, 2.2)); const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(3, 5, 4); sc2.add(dl);
+    const cam2 = new THREE.PerspectiveCamera(30, 1, .1, 50); cam2.position.set(4.6, 2.4, 3.2); cam2.lookAt(0, .75, 0);
+    const rt = new THREE.WebGLRenderTarget(sz, sz), px = new Uint8Array(sz * sz * 4), oc = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha();
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc2, cam2); renderer.readRenderTargetPixels(rt, 0, 0, sz, sz, px); renderer.setRenderTarget(null); renderer.setClearColor(oc, oa); rt.dispose();
+    const cv = document.createElement('canvas'); cv.width = cv.height = sz; const cx = cv.getContext('2d'), im = cx.createImageData(sz, sz);
+    for (let y = 0; y < sz; y++) im.data.set(px.subarray((sz - 1 - y) * sz * 4, (sz - y) * sz * 4), y * sz * 4); // 위아래 뒤집기
+    cx.putImageData(im, 0, 0); scootShot[id] = cv.toDataURL('image/png');
+  } catch (e) { console.warn('thumb', e); scootShot[id] = ''; }
+  return scootShot[id];
+}
+function shieldFx() {
+  play('glass_002', 1); boing('gift'); playVoice(P.char, 'shield');
+  document.body.classList.remove('shieldFx'); void document.body.offsetWidth; document.body.classList.add('shieldFx'); setTimeout(() => document.body.classList.remove('shieldFx'), 900);
+  if (!shieldMesh) { shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 18), new THREE.MeshBasicMaterial({ color: 0x7fe7ff, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })); shieldMesh.renderOrder = 5; scene.add(shieldMesh); }
+  shieldMesh.userData.t = 0; shieldMesh.visible = true;
+  const old = $('#scPop'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'scPop';
+  const img = scootThumb(P.scoot);
+  el.innerHTML = `${img ? `<img src="${img}" alt="">` : ''}<b class="bub">보호막 발동!</b>`; document.body.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 2000);
+}
+function tickShield(dt) {
+  const m = shieldMesh; if (!m || !m.visible) return; m.userData.t += dt; const t = m.userData.t, k = t / .75;
+  if (k >= 1) { m.visible = false; return; }
+  m.position.set(game.pos.x, game.pos.y + .9, game.pos.z); m.scale.setScalar(1.2 + Math.pow(k, .6) * 3.2); m.material.opacity = .6 * (1 - k);
 }
 function renderShield() { const e = $('#shieldB'); if (!e) return; const sc = SCOOTERS.find(s => s.id === P.scoot); e.classList.toggle('hide', !(sc && sc.shield && game.run)); const left = sc && sc.shield ? sc.shield - ((game.run && game.run.shieldUsed) || 0) : 0; e.classList.toggle('used', left <= 0); e.querySelector('b') && (e.querySelector('b').textContent = left > 1 ? `×${left}` : ''); }
 function updateCrash(dt) {
@@ -2520,7 +2562,9 @@ function update(dt) {
     if (!P.boostSeen && boostOk() && !locked) { P.boostSeen = true; save(); toast(matchMedia('(pointer:coarse)').matches ? '부스터 해금! 로켓 버튼을 꾹~' : '부스터 해금! Shift를 꾹~'); toastT = 4.5; }
     const noFuel = game.fuel === 0, bWant = !noFuel && boostOk() && !locked && (keys.ShiftLeft || keys.ShiftRight || boostHeld) && a.y >= 0 && !a.brake;
     B.cd = Math.max(0, (B.cd || 0) - dt);
-    if (sc.fly && bWant && !B.on && !B.cd && !game.fly && B.e > 15 && Math.abs(game.v) > 6) startFly(sc);
+    if (sc.fly && !P.flyTip && boostOk() && !locked) { P.flyTip = true; save(); toast(matchMedia('(pointer:coarse)').matches ? '스카이 윙: 로켓 버튼을 빠르게 두 번 누르면 하늘을 날아요!' : '스카이 윙: Shift를 빠르게 두 번 누르면 하늘을 날아요!'); toastT = 4.5; }
+    if (game.flyReq && game.t - game.flyReq > .5) game.flyReq = 0;
+    if (sc.fly && game.flyReq && !noFuel && boostOk() && !locked && !game.fly && B.e > 15 && Math.abs(game.v) > 6) { game.flyReq = 0; startFly(sc); if (game.fly) B.e = Math.max(0, B.e - 25); }
     const bOn = !game.fly && bWant && (B.on || !B.cd) && B.e > (B.on ? 0 : 15);
     if (B.on && !bOn) B.cd = sc.cd || 0; // 부스터가 끝나면 쿨타임
     if (bOn && !B.on) { play('maximize_006', .9); B.fx = .6; emote('excited', 1.5); highlight('boost', '부스터로 도심 질주!', .7); }
@@ -2764,7 +2808,7 @@ function updateCamera(dt) {
   if (spr > .6) camera.position.add(new THREE.Vector3((Math.random() - .5) * .05 * spr, (Math.random() - .5) * .05 * spr, 0));
   if (!camera.userData.look) camera.userData.look = camLook.clone();
   camera.userData.look.lerp(camLook, k);
-  camera.lookAt(camera.userData.look); treeCull(); tickGasBeam();
+  camera.lookAt(camera.userData.look); treeCull(); tickGasBeam(); tickShield(Math.min(.05, dt));
 }
 const mini = $('#mini'), mg = mini.getContext('2d');
 function drawMini() {
@@ -3814,7 +3858,7 @@ function hideTitleCrew() { if (titleCrew.g) { scene.remove(titleCrew.g); titleCr
 const TITLE_TP = ['center', 'tree', 'shop', 'store'];
 const loader0 = newLoader();
 const fix = o => { o.traverse(m => { if (m.isMesh) { m.material = new THREE.MeshLambertMaterial({ map: m.material.map, color: m.material.color }); } }); return o; };
-const getGlb = async u => { try { const r = await fetch(u + '.txt'); if (!r.ok) return null; const t = (await r.text()).trim(); const b = Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer; return await new Promise(res => loader0.parse(b, u.slice(0, u.lastIndexOf('/') + 1), gl => res(gl.scene), () => res(null))); } catch (e) { return null; } };
+const getGlb = async u => { try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); const r = await fetch(u + '.txt', { signal: ac.signal }).finally(() => clearTimeout(tm)); if (!r.ok) return null; const t = (await r.text()).trim(); const b = Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer; return await new Promise(res => loader0.parse(b, u.slice(0, u.lastIndexOf('/') + 1), gl => res(gl.scene), () => res(null))); } catch (e) { return null; } };
 async function loadTp(names) { const o = await Promise.all(names.map(n => getGlb(`assets/tripo/${n}.glb`))); o.forEach((x, i) => { if (x) ASSETS.tp[names[i]] = fix(x); }); }
 async function loadAssets() {
   const [shops] = await Promise.all([Promise.all(['a', 'b', 'c', 'd'].map(k => getGlb(`assets/city/building-small-${k}.glb`))), loadTp(TITLE_TP)]);
@@ -3840,7 +3884,7 @@ function watchImg(img) {
 }
 document.querySelectorAll('img').forEach(watchImg);
 new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) { if (n.nodeType !== 1) continue; if (n.tagName === 'IMG') watchImg(n); else n.querySelectorAll && n.querySelectorAll('img').forEach(watchImg); } }).observe(document.body, { childList: true, subtree: true });
-const bootP = (async () => {
+const bootP = (async () => { try {
   try { await Promise.all([document.fonts.load('40px "Ddeok"'), document.fonts.load('700 16px "Hwang"'), document.fonts.load('40px "Climate"'), document.fonts.load('40px "EnLat"', 'A')]); } catch (e) {}
   $('#loading').textContent = '3D 소품 불러오는 중…';
   await loadAssets();
@@ -3850,6 +3894,7 @@ const bootP = (async () => {
   buildCity(P.cityObj); updateSky();
   // 타이틀이 뜬 뒤 남은 모델을 뒤에서 받기 (내 캐릭터 → 나머지 → 보행자)
   setTimeout(() => { loadRest(); }, 300);
+  window.__booted = true;
   $('#loading').textContent = 'PC: WASD 운전 · E 휴대폰 · F 수령/배달 · 스페이스 브레이크 · 마우스 드래그 시점 / 모바일: 화면 버튼';
-})();
+} catch (e) { console.error('boot', e); window.__bootFail && window.__bootFail(e && e.message || e); throw e; } })();
 window.__eats = { game, get P() { return P; }, city, cam, get nav() { return { rib: ribbon && ribbon.visible, n: ribbon && ribbon.geometry.attributes.position && ribbon.geometry.attributes.position.count, ch: chevrons && chevrons.count, pts: game.path && game.path.pts.map(p => [p.x | 0, p.z | 0]) }; } };

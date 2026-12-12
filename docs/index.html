@@ -907,6 +907,16 @@ img.gic{width:1.25em;height:1.25em;object-fit:contain;vertical-align:-.28em;marg
 @keyframes rotPh{0%,25%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait) and (pointer:coarse){body.inGame #rotHint.want{display:flex}}
 @media (pointer:coarse){#camhint{display:none}}
+/* v9.6 보호막 발동 */
+body.shieldFx #view::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:40;background:radial-gradient(circle at 50% 55%,#7fe7ff00 30%,#7fe7ff88 75%,#ffffffcc);animation:shFl .9s ease-out forwards}
+@keyframes shFl{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+#scPop{position:fixed;left:-260px;bottom:calc(150px + env(safe-area-inset-bottom));z-index:45;display:flex;align-items:flex-end;pointer-events:none;animation:scIn .45s cubic-bezier(.2,1.4,.4,1) forwards}
+#scPop img{width:170px;height:170px;object-fit:contain;filter:drop-shadow(0 6px 10px #0007) drop-shadow(0 0 14px #7fe7ff)}
+#scPop .bub{position:relative;margin:0 0 110px -18px;background:#fff;color:#0b5c8a;font-family:var(--pop,var(--disp));font-weight:400;font-size:22px;padding:8px 16px;border-radius:18px;border:3px solid #7fe7ff;box-shadow:0 4px 0 #3aa7d8;white-space:nowrap;animation:bubPop .35s .25s both cubic-bezier(.2,1.6,.4,1)}
+#scPop .bub::before{content:'';position:absolute;left:-10px;bottom:10px;border:8px solid transparent;border-right-color:#fff}
+#scPop.out{animation:scOut .35s ease-in forwards}
+@keyframes scIn{to{left:6px}}@keyframes scOut{from{left:6px}to{left:-280px;opacity:0}}@keyframes bubPop{from{transform:scale(0)}to{transform:scale(1)}}
+@media (max-width:700px),(max-height:520px){#scPop{bottom:170px}#scPop img{width:120px;height:120px}#scPop .bub{font-size:17px;margin-bottom:76px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
@@ -1008,6 +1018,14 @@ img.gic{width:1.25em;height:1.25em;object-fit:contain;vertical-align:-.28em;marg
 <div id="dwid" class="hide"></div>
 <div id="shop" class="hide" data-old="1"><div class="in"><h2 class="disp" style="margin:0;font-weight:400">상점</h2><div style="color:var(--mute);font-size:13px">번 돈으로 스쿠터와 휴대폰 요금제를 바꿀 수 있어요.</div><h3>스쿠터</h3><div class="cards" id="sScoot"></div><h3>휴대폰 요금제</h3><div class="cards" id="sPhone"></div><div style="margin-top:18px"><button class="btn" id="bShopX">닫기</button></div></div></div>
 
-<script type="module" src="game.js"></script>
+<script>
+/* 무한 로딩 방지: 오류가 나거나 40초 안에 준비가 안 되면 원인과 새로고침 버튼을 보여 준다 */
+(function(){var shown=false;function show(msg){if(shown)return;var el=document.getElementById('loading');if(!el)return;shown=true;el.innerHTML='불러오기에 문제가 생겼어요.<br><small style="opacity:.8">'+String(msg).replace(/[<>&]/g,'')+'</small><br><button class="gbtn" style="margin-top:8px" onclick="location.reload()">새로고침</button>';}
+window.__bootFail=show;
+window.addEventListener('error',function(e){if(window.__booted)return;var t=e&&e.target;if(t&&t.tagName==='SCRIPT')show('스크립트를 받지 못했어요: '+(t.src||''));else if(e&&e.message)show(e.message);},true);
+window.addEventListener('unhandledrejection',function(e){if(!window.__booted)show((e.reason&&e.reason.message)||e.reason||'알 수 없는 오류');});
+setTimeout(function(){if(!window.__booted)show('40초가 지나도 준비가 안 됐어요. 인터넷이 느리거나 예전 파일이 캐시에 남아 있을 수 있어요.');},40000);})();
+</script>
+<script type="module" src="game.js?v=9.6.1"></script>
 </body>
 </html>
