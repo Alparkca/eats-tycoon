@@ -1,7 +1,7 @@
 /* 배달의 잇츠 오프라인 캐시 (v9.8)
    - 페이지·game.js: 인터넷 먼저(새 버전 바로 반영), 안 되면 저장본
    - 그림·모델·소리 등: 저장본 먼저 바로 쓰고, 뒤에서 새로 받아 갱신(다음 실행에 반영) */
-const CACHE = 'eats-cache-2';
+const CACHE = 'eats-cache-3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
