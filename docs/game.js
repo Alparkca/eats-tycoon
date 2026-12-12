@@ -136,6 +136,9 @@ function blip(f0, f1, t, dur, vol, type = 'sine') {
 function boing(kind) {
   if (!ac || !soundOn) return; const t = ac.currentTime + .01;
   if (kind === 'gift') { [[520, 900], [700, 1200], [900, 1600], [1200, 2100]].forEach(([a, b], i) => blip(a, b, t + i * .085, .11, .22)); blip(1800, 2600, t + .36, .16, .12, 'triangle'); }
+  else if (kind === 'reward') { // 보상 획득: 클리어 징글과 다른 짧고 가벼운 '반짝' (종소리 아르페지오 + 위로 흩어지는 별가루)
+    [1047, 1319, 1568, 2093].forEach((f, i) => { blip(f, f * 1.003, t + i * .06, .32, .13, 'triangle'); blip(f * 2, f * 2.01, t + i * .06, .18, .04, 'sine'); });
+    for (let i = 0; i < 6; i++) blip(2400 + i * 260, 3400 + i * 300, t + .26 + i * .035, .07, .05, 'sine'); }
   else if (kind === 'eat') { blip(380, 620, t, .09, .25); blip(420, 700, t + .12, .09, .22); blip(700, 1300, t + .26, .14, .2); }
   else blip(600, 1100, t, .1, .2);
 }
@@ -157,8 +160,10 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
 const hemi = new THREE.HemisphereLight(0xe6f2ff, 0x5a4a3a, 1.2); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1d6, 1.7); sun.position.set(120, 200, 60); scene.add(sun);
 scene.fog = new THREE.Fog(0x8fd3ff, 140, 440);
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-addEventListener('resize', resize); resize();
+// 화면 돌릴 때(특히 아이폰·카톡) resize가 크기 확정 전에 와서 비율이 늘어나던 문제: 실제 캔버스 크기로 맞추고 매 프레임 확인
+let _rsW = 0, _rsH = 0;
+function resize() { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; if (!w || !h) return; _rsW = w; _rsH = h; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); addEventListener('orientationchange', () => [60, 250, 600].forEach(t => setTimeout(resize, t))); if (window.visualViewport) visualViewport.addEventListener('resize', resize); resize();
 
 /* ============ 텍스처 ============ */
 function canvasTex(w, h, draw) {
@@ -1033,7 +1038,7 @@ const IX = new Map(); // 교차로별 차례: { ax, last, wait }
 const ixKey = (c, m) => c.vert ? c.line * 100 + m : m * 100 + c.line;
 function ixGet(k) { let v = IX.get(k); if (!v) { v = { ax: null, last: -9, wait: null }; IX.set(k, v); } return v; }
 function updateCars(dt, cong) {
-  const W = N * S, need = Math.round((game.stageDef?.traffic || 30) + 44 * cong), lanes = new Map();
+  const W = N * S, need = game.noCars ? 0 : Math.round((game.stageDef?.traffic || 30) + 44 * cong), lanes = new Map();
   cars.forEach((c, k) => {
     const on = k < need; if (on && !c.m.visible && !respawnCar(c, true)) return;
     c.m.visible = on; if (!on) return;
@@ -1341,20 +1346,20 @@ function axis() {
   return { x, y, brake: keys.Space || brakeHeld };
 }
 const stick = $('#stick'), knob = stick.firstElementChild;
-let stickId = null;
+let stickId = null, stickC = null; // stickC: 떠 있는 조이스틱의 중심(누른 자리)
 stick.addEventListener('pointerdown', e => { stickId = e.pointerId; stick.setPointerCapture(e.pointerId); moveStick(e); });
 // 왼쪽 아래 아무 곳이나 누르면 그 자리에 조이스틱이 생김
 { const z = $('#stickZone');
-  if (z) { z.addEventListener('pointerdown', e => { if (stickId != null) return; const tr = $('#touch').getBoundingClientRect(); stick.style.left = (e.clientX - tr.left - 70) + 'px'; stick.style.bottom = (tr.bottom - e.clientY - 70) + 'px'; stick.classList.add('float'); stickId = e.pointerId; z.setPointerCapture(e.pointerId); moveStick(e); e.preventDefault(); });
+  if (z) { z.addEventListener('pointerdown', e => { if (stickId != null) return; const tr = $('#touch').getBoundingClientRect(); const hs = (stick.offsetWidth || 140) / 2; stick.style.left = (e.clientX - tr.left - hs) + 'px'; stick.style.bottom = (tr.bottom - e.clientY - hs) + 'px'; stick.classList.add('float'); stickC = { x: e.clientX, y: e.clientY }; stickId = e.pointerId; z.setPointerCapture(e.pointerId); moveStick(e); e.preventDefault(); });
     z.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
-    const zEnd = e => { if (e.pointerId !== stickId) return; endStick(e); stick.style.left = stick.style.bottom = ''; stick.classList.remove('float'); };
+    const zEnd = e => { if (e.pointerId !== stickId) return; stickC = null; endStick(e); stick.style.left = stick.style.bottom = ''; stick.classList.remove('float'); };
     z.addEventListener('pointerup', zEnd); z.addEventListener('pointercancel', zEnd); } }
 stick.addEventListener('pointermove', e => { if (e.pointerId === stickId) moveStick(e); });
 const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; joy.on = false; joy.x = joy.y = 0; knob.style.transform = ''; };
 stick.addEventListener('pointerup', endStick); stick.addEventListener('pointercancel', endStick);
 function moveStick(e) {
-  const r = stick.getBoundingClientRect();
-  let dx = (e.clientX - r.left - r.width / 2) / (r.width / 2), dy = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+  const r = stick.getBoundingClientRect(), hw = r.width / 2 || 70, cx = stickC ? stickC.x : r.left + hw, cy = stickC ? stickC.y : r.top + hw;
+  let dx = (e.clientX - cx) / hw, dy = (e.clientY - cy) / hw;
   const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
   joy.on = true; joy.x = dx; joy.y = -dy; knob.style.transform = `translate(${dx * 40}px,${dy * 40}px)`;
 }
@@ -1366,6 +1371,48 @@ $('#tE').addEventListener('click', () => togglePhone());
 const utMax = () => (SCOOTERS.find(x => x.id === P.scoot) || SCOOTERS[0]).ut || 1;
 const utLeft = () => game.run ? Math.max(0, utMax() - (game.run.ut || 0)) : 0;
 function renderUT() { const b = $('#tUt'); if (!b) return; const n = utLeft(); b.dataset.n = n; b.classList.toggle('off', n <= 0 || !game.riding); b.classList.toggle('hide', game.mode !== 'play' || game.phoneOpen); }
+// v9.8 모바일 첫 조작 연습: 처음 스쿠터에 타면 달리기 → 코너 → 브레이크를 하나씩 따라 하기 (한 번만, 건너뛰기 가능)
+const CTL_STEPS = [
+  { t: '조이스틱을 위로 밀어 달려 보세요', k: 'stick', ok: () => game.v > 6 },
+  { t: '달리면서 조이스틱을 옆으로 밀면 다음 길로 알아서 꺾어요', k: 'side', ok: () => (game.asst && game.asst.turns || 0) > (game.ctl.turns0 || 0) || Math.abs(wrapA(game.head - (game.ctl.h0 ?? game.head))) > 1.2 },
+  { t: '빨간 브레이크 버튼을 눌러 멈춰 보세요', k: 'brake', ok: () => brakeHeld && Math.abs(game.v) < 1.5 },
+];
+function ctlTick(dt) {
+  const el = $('#ctlTip');
+  if (!isCoarse || !el) return;
+  const can = game.mode === 'play' && game.riding && !game.tut && !game.intro && !game.phoneOpen && !game.inside && !game.accident && game.run;
+  if (P.ctlTut || !can) { if (el.className !== 'hide') { el.className = 'hide'; document.body.classList.remove('ctlStick', 'ctlBrake'); } return; }
+  const C = game.ctl || (game.ctl = { i: 0, t: 0, turns0: (game.asst && game.asst.turns) || 0 });
+  const st = CTL_STEPS[C.i]; C.t += dt;
+  if (st.ok()) { play('confirmation_001', .6); C.i++; C.t = 0; if (C.i === 1) { C.turns0 = (game.asst && game.asst.turns) || 0; C.h0 = game.asst && game.asst.tgt != null ? game.asst.tgt : game.head; }
+    if (C.i >= CTL_STEPS.length) { P.ctlTut = true; save(); el.className = 'hide'; document.body.classList.remove('ctlStick', 'ctlBrake'); toastL('조작 연습 끝! 이제 배달하러 가요'); boing('reward'); return; } }
+  const s2 = CTL_STEPS[C.i];
+  if (el.dataset.i !== String(C.i)) { el.dataset.i = C.i; el.innerHTML = `<b>조작 연습 ${C.i + 1}/${CTL_STEPS.length}</b><span>${s2.t}</span><button id="ctlSkip">건너뛰기</button>`; $('#ctlSkip').onclick = e => { e.stopPropagation(); P.ctlTut = true; save(); }; }
+  el.className = 'on'; document.body.classList.toggle('ctlStick', s2.k !== 'brake'); document.body.classList.toggle('ctlBrake', s2.k === 'brake'); document.body.classList.toggle('ctlSide', s2.k === 'side');
+}
+// v9.8 모바일 코너링 보조: 도로가 바둑판이라 옆으로 밀면 다음 길로 90° 부드럽게 꺾고, 꺾는 동안 알아서 감속, 끝나면 길 방향에 딱 맞춘다
+const isCoarse = matchMedia('(pointer:coarse)').matches;
+const assistOn = () => isCoarse && P.assist !== false;
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+function assistSteer(dt, sp, sc) {
+  const A = game.asst || (game.asst = { tgt: null, armed: true });
+  const jm = joy.on ? Math.hypot(joy.x, joy.y) : 0, jan = Math.atan2(joy.x, joy.y), Q = Math.PI / 2;
+  const axisH = Math.round(game.head / Q) * Q, dAx = wrapA(axisH - game.head);
+  const side = jm > .3 && Math.abs(jan) > .55 && Math.abs(jan) < 2.3;
+  if (!joy.on || jm < .3 || Math.abs(jan) < .45) A.armed = true;
+  if (side && A.armed && A.tgt == null && game.v > .5) { A.tgt = axisH - Math.sign(jan) * Q; A.armed = false; A.turns = (A.turns || 0) + 1; }
+  if (A.tgt != null && (game.v < .2 || game.crash)) A.tgt = null;
+  if (A.tgt != null) {
+    const d = wrapA(A.tgt - game.head), rate = 1.6 + sc.handle * .75;
+    game.head += Math.sign(d) * Math.min(Math.abs(d), rate * dt);
+    const cv = 9 + (sc.handle - 1.9) * 3; if (game.v > cv) game.v = Math.max(cv, game.v - 30 * dt);
+    if (Math.abs(d) < .02) { game.head = A.tgt; A.tgt = null; }
+    return Math.sign(d);
+  }
+  if (joy.on && jm > .2 && Math.abs(jan) > .1 && Math.abs(jan) <= .55) { const k = clamp(jan / .55, -1, 1); game.head -= k * 1.2 * dt; return -k * .6; } // 살짝 밀면 차선만 옮기기
+  if (sp > .5 && Math.abs(dAx) < .5) game.head += dAx * Math.min(1, dt * 4); // 손을 떼거나 앞으로 밀면 길 방향으로 곧게
+  return 0;
+}
 function startUTurn() {
   if (game.mode !== 'play' || !game.riding || game.uturn || game.fly || game.crash || game.accident || game.inside || game.phoneOpen || game.intro || !game.run) return;
   if (utLeft() <= 0) { play('error_004', .5); toast('이 스쿠터로는 이번 스테이지 U턴을 다 썼어요'); return; }
@@ -1450,6 +1497,8 @@ function tutSteps() {
 let tutHL = null;
 function tutHighlight(sel) { if (tutHL) tutHL.classList.remove('tutHL'); tutHL = sel ? $(sel) : null; if (tutHL) tutHL.classList.add('tutHL'); }
 function startTutorial() {
+  game.noCars = true; // v9.9: 튜토리얼 동안 차 없음
+  game.scooterPos.x += Math.sin(game.scooterHead) * 15; game.scooterPos.z += Math.cos(game.scooterHead) * 15; // v9.9: 스쿠터는 조금 떨어진 곳에(탑승 단계에서 걸어가 타기)
   game.intro = null; game.riding = false; game.head = game.scooterHead; cam.yaw = game.head; cam.yawOff = 0; // 길 방향을 보며 시작(건물에 카메라가 막히지 않게)
   if (isTouch()) $('#touch').classList.remove('hide');
   $('#dlg').classList.add('tut');
@@ -1479,7 +1528,7 @@ function tutTick(dt) {
   if (st.ok(T)) { T.doneT = .9; play('confirmation_001', .6); renderTut(); return; }
   if (st.sub && (tutTick.k = (tutTick.k || 0) + dt) > .2) { tutTick.k = 0; renderTut(); }
 }
-function finishTut() { game.tut = null; P.tutDone = true; P.tutV = 2; save(); document.body.classList.remove('tutOn'); renderTut(); }
+function finishTut() { game.tut = null; game.noCars = false; P.tutDone = true; P.tutV = 2; save(); document.body.classList.remove('tutOn'); renderTut(); }
 $('#tutSkip').addEventListener('click', () => { if (!game.tut) return; finishTut(); toast('튜토리얼을 건너뛰었어요'); });
 $('#dlgSkip').addEventListener('click', e => { e.stopPropagation(); const d = game.dialog; if (!d) return; d.k = d.lines.length - 1; d.ch = d.lines[d.k].length; renderDialog(); });
 
@@ -1507,6 +1556,7 @@ function scooterBlock(p) {
   else { const t = Math.sign(lf || 1) * HL; p.x = game.scooterPos.x + fx * t - fz * lr; p.z = game.scooterPos.z + fz * t + fx * lr; }
   return true;
 }
+const tutNoRide = () => !!(game.dialog && $('#dlg').classList.contains('tut')) || !!(game.tut && game.tut.i < 2); // 튜토리얼 '스쿠터 타기' 단계 전엔 못 탐
 const nearScooter = () => !game.riding && game.pos.distanceTo(game.scooterPos) < 3.6;
 const nearDoor = l => l && !game.crash && !game.riding && Math.hypot(game.pos.x - l.door.x, game.pos.z - l.door.z) < 3.4;
 const nearDoorRide = l => l && game.riding && Math.hypot(game.pos.x - l.door.x, game.pos.z - l.door.z) < 9;
@@ -1688,6 +1738,7 @@ function interact() {
     startAct('dismount', .5); play('drop_002', .7); return;
   }
   if (nearScooter()) {
+    if (tutNoRide()) { toast('먼저 안내를 따라 해 봐요. 스쿠터는 조금 뒤에 탈 거예요'); play('error_004', .5); return; }
     startAct('mount', .5, game.pos.clone()); game.riding = true; game.mountAt = game.t; game.invul = Math.max(game.invul || 0, .8); game.head = game.scooterHead; cam.yaw = game.head; cam.yawOff = 0; game.v = 0; play('maximize_006', .7);
     if (game.stage === 'toScooter') {
       game.stage = 'openPhone'; scooter.userData.phone.visible = true;
@@ -1779,13 +1830,15 @@ function finishCeremony() {
 // 부동산(상점 '부동산' 탭): 사는 곳마다 5게임당 월세, 쉬기 회복 배수. 원룸은 Gemini로 사우나 그림을 고친 그림(같은 방 구조라 가림막 모델을 같이 씀)
 const HOMES = [
   { id: 'sauna', n: '행복 사우나', rent: 60000, mul: 1.5, bg: 'sauna_a', img: 'art/int/sauna_a.webp', desc: '찜질 매트에서 쉬어요. 쉬는 동안 피로도가 1.5배 빨리 차요.' },
-  { id: 'pink', n: '핑크핑크 원룸', rent: 120000, mul: 2, bg: 'room_pink', img: 'art/int/room_pink.webp', lieY: 0, desc: '온통 사랑스러운 핑크 원룸. 침대에서 쉬면 피로도가 2배 빨리 차요.' },
-  { id: 'black', n: '올블랙 원룸', rent: 120000, mul: 2, bg: 'room_black', img: 'art/int/room_black.webp', lieY: 0, desc: '시크한 블랙 인테리어 원룸. 침대에서 쉬면 피로도가 2배 빨리 차요.' },
-  { id: 'green', n: '초록초록 원룸', rent: 120000, mul: 2, bg: 'room_green', img: 'art/int/room_green.webp', lieY: 0, desc: '식물 가득 초록 원룸. 침대에서 쉬면 피로도가 2배 빨리 차요.' },
+  { id: 'pink', n: '핑크핑크 원룸', rent: 120000, mul: 2.1, bg: 'room_pink', img: 'art/int/room_pink.webp', lieY: 0, desc: '온통 사랑스러운 핑크 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
+  { id: 'black', n: '올블랙 원룸', rent: 120000, mul: 2.1, bg: 'room_black', img: 'art/int/room_black.webp', lieY: 0, desc: '시크한 블랙 인테리어 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
+  { id: 'green', n: '초록초록 원룸', rent: 120000, mul: 2.1, bg: 'room_green', img: 'art/int/room_green.webp', lieY: 0, desc: '식물 가득 초록 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
 ];
 const RENT_GAMES = 5;
 const homeOf = () => HOMES.find(h => h.id === (P.home && P.home.id)) || HOMES[0];
 const restMul = () => (P.home && P.home.owe) ? 1 : homeOf().mul;
+// v9.8 원룸은 사우나보다 40% 빨리 회복: 쉬면 1.5→2.1배, 쉬지 않을 때도 1.4배
+const fatMul = () => P.rest ? restMul() : ((P.home && P.home.owe) || homeOf().id === 'sauna' ? 1 : 1.4);
 const FAT_MAX = 30, FAT_RATE = 1 / (15 * 60), REST_MUL = 1.5; // 15분에 1씩 회복, 사우나에서 쉬기 중이면 10분에 1(게임을 꺼 둔 동안도)
 const stageCostBase = id => 2 + Math.ceil(id / 2); // 3~6
 const stageCost = id => stageCostBase(id); // 입장할 때는 항상 피로도를 쓴다
@@ -1793,10 +1846,33 @@ const firstTry = id => !((P.stars || {})[id] > 0); // 아직 못 깬 스테이�
 const costTag = id => firstTry(id) ? `피로도 -${stageCost(id)} · 첫 클리어 시 환급` : `피로도 -${stageCost(id)}`;
 function regenFat() {
   ensureP(); const now = Date.now(), F = P.fat, s = Math.max(0, (now - F.t) / 1000);
-  F.v = Math.min(FAT_MAX, Math.min(F.v, FAT_MAX) + s * FAT_RATE * (P.rest ? restMul() : 1)); F.t = now;
+  F.v = Math.min(FAT_MAX, Math.min(F.v, FAT_MAX) + s * FAT_RATE * fatMul()); F.t = now;
 }
-// 광고 보고 피로도 +10, 하루 5번. 지금은 가짜 광고(나중에 애드센스 등으로 교체)
+// v9.8: 광고 보기는 당분간 없앰 → 피드백 폼 보내면 피로도 풀 충전(하루 1번) + 첫 피드백 50 다이아
 const AD_FAT = 10, AD_MAX = 5;
+const FEEDBACK_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSc1er54PgGmRL3ahHgbTAxpxIbSqv8KUh5GXrgEiJJVuuuL8g/viewform', FB_DIA = 50;
+const fbLeft = () => (P.fb && P.fb.d === today()) ? 0 : 1;
+async function sendFeedback() {
+  ensureP(); regenFat(); initAudio(); play('click_002', .5);
+  if (!fbLeft()) { play('error_004', .6); toastL('오늘 피드백 보상은 받았어요. 내일 또 들려주세요!'); return false; }
+  const first = !P.fbDia;
+  const ok = await modal({ title: '피드백 보내고 보상 받기', body: `게임하면서 불편했던 점, 재밌었던 점을 짧게 알려 주세요!<br>폼을 보내고 돌아오면<br><b>피로도 풀 충전</b>${first ? ` + <b>💎 ${FB_DIA}</b>` : ''}<br><small>피로도 충전은 하루 1번${first ? ' · 다이아는 첫 피드백 1번' : ''}</small>`, ok: '폼 열기', cancel: '다음에', icon: '<img src="art/ui/ph/msg.png" alt="" style="width:64px">' });
+  if (!ok) return false;
+  P.fbOpen = Date.now(); save(); window.open(FEEDBACK_URL, '_blank', 'noopener');
+  return true;
+}
+async function fbBack() {
+  if (!P || !P.fbOpen || document.visibilityState !== 'visible' || !fbLeft()) return;
+  if (Date.now() - P.fbOpen < 15000) return; // 열자마자 돌아온 건 무시
+  P.fbOpen = 0; save();
+  const ok = await modal({ title: '피드백을 보냈나요?', body: '보내 주셨다면 보상을 받아 가세요. 고마워요!', ok: '보냈어요', cancel: '아직이에요', icon: '<img src="art/ui/ph/msg.png" alt="" style="width:64px">' });
+  if (!ok) return;
+  regenFat(); P.fb = { d: today() }; P.fat.v = Math.max(P.fat.v, FAT_MAX); P.fat.t = Date.now();
+  const dia = !P.fbDia ? FB_DIA : 0; if (dia) { P.fbDia = true; P.dia = (P.dia || 0) + dia; }
+  save(); renderFat(); typeof renderLobby === 'function' && renderLobby(); boing('reward');
+  await modal({ title: '피드백 고마워요!', body: `피로도 <b>풀 충전</b>${dia ? `<br>💎 <b>+${dia}</b>` : ''}`, ok: '확인', cancel: null, icon: '<img src="art/ui/dia.png" alt="" style="width:64px">' });
+}
+document.addEventListener('visibilitychange', () => setTimeout(fbBack, 400));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 function adLeft() { if (!P.ad || P.ad.d !== today()) P.ad = { d: today(), n: 0 }; return AD_MAX - P.ad.n; }
 async function watchAd() {
@@ -1808,9 +1884,9 @@ async function watchAd() {
   await modal({ title: '광고 시청 보상을 받았습니다!', body: `피로도 <b>+${AD_FAT}</b><br><small>오늘 남은 횟수 ${adLeft()}/${AD_MAX}</small>`, ok: '확인', cancel: null, icon: '<img src="art/ui/ad.png" alt="" style="width:72px">' });
   return true;
 }
-document.getElementById('adFat')?.addEventListener('click', e => { e.stopPropagation(); watchAd(); });
+document.getElementById('adFat')?.addEventListener('click', e => { e.stopPropagation(); sendFeedback(); });
 function addFat(n) { regenFat(); P.fat.v = Math.min(FAT_MAX, P.fat.v + n); save(); }
-function fatText() { regenFat(); const v = Math.floor(P.fat.v); if (v >= FAT_MAX) return `${v}/${FAT_MAX}`; const left = (1 - (P.fat.v % 1)) / (FAT_RATE * (P.rest ? restMul() : 1)); return `${v}/${FAT_MAX} · +1까지 ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; }
+function fatText() { regenFat(); const v = Math.floor(P.fat.v); if (v >= FAT_MAX) return `${v}/${FAT_MAX}`; const left = (1 - (P.fat.v % 1)) / (FAT_RATE * fatMul()); return `${v}/${FAT_MAX} · +1까지 ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; }
 const SNACKS = [
   { id: 'sikhye', n: '시원한 식혜', f: 3, ic: '🥤', drink: true }, { id: 'banana', n: '바나나 우유', f: 2, ic: '🥛', drink: true },
   { id: 'coffee', n: '아이스 아메리카노', f: 2, ic: '🧋', drink: true }, { id: 'yogurt', n: '요구르트', f: 1, ic: '🍶', drink: true },
@@ -2577,7 +2653,7 @@ function update(dt) {
     else game.v -= Math.sign(game.v) * Math.min(Math.abs(game.v), (locked ? 14 : 4) * dt);
     game.v = game.v > top ? Math.max(top, game.v - 14 * dt) : Math.max(-4, game.v); // 부스터가 끝나면 스르륵 감속
     const sp = Math.abs(game.v);
-    if (game.uturn) tickUTurn(dt); else { game.head += -steer * sc.handle * Math.max(game.curbT > 0 ? .9 : .3, Math.min(sp / 5, 1)) * (1 - .45 * sp / sc.top) * Math.sign(game.v || 1) * dt;
+    if (game.uturn) tickUTurn(dt); else if (assistOn() && !game.fly) { const sv = locked ? 0 : assistSteer(dt, sp, sc); game.lean = lerp(game.lean, sv * Math.min(sp / sc.top, 1) * .45, dt * 6); } else { game.head += -steer * sc.handle * Math.max(game.curbT > 0 ? .9 : .3, Math.min(sp / 5, 1)) * (1 - .45 * sp / sc.top) * Math.sign(game.v || 1) * dt;
     game.lean = lerp(game.lean, -steer * Math.min(sp / sc.top, 1) * .45, dt * 6); }
     if (game.fly) tickFly(dt); else game.pos.x += Math.sin(game.head) * game.v * dt, game.pos.z += Math.cos(game.head) * game.v * dt;
     if (game.evade) { const E = game.evade, k = Math.min(1, dt / .35); E.t += dt; game.pos.x += E.x * k; game.pos.z += E.z * k; E.x *= 1 - k; E.z *= 1 - k; if (E.t > .4) game.evade = null; } // 옆으로 비켜 섬
@@ -2652,7 +2728,7 @@ function update(dt) {
     else if (!game.riding && (tl.includes('gas') || (game.fuel != null && game.fuel < 99)) && city.gas && nearDoor(city.gas)) pr = '주유소 들어가기';
     else if (o && game.stage === 'toRest' && nearDoor(o.rest)) pr = '가게 들어가기';
     else if (o && game.stage === 'toCust' && nearDoor(o.cust)) pr = '배달 완료';
-    else if (nearScooter()) pr = '타기';
+    else if (nearScooter() && !tutNoRide()) pr = '타기';
     else if (game.riding && Math.abs(game.v) < 3) pr = o && (game.stage === 'toRest' && nearDoorRide(o.rest) || game.stage === 'toCust' && nearDoorRide(o.cust)) ? '내려서 가기' : '내리기';
   }
   const pe = $('#prompt');
@@ -3094,7 +3170,7 @@ function renderHomeAct() {
 }
 function renderFat() {
   if (!$('#fatV')) return; ensureP(); $('#fatV').textContent = fatText();
-  $('#fatBar').style.width = Math.min(100, P.fat.v / FAT_MAX * 100) + '%'; const ab = $('#adFat'); if (ab) { const n = adLeft(); ab.querySelector('small').textContent = `${n}/${AD_MAX}`; ab.classList.toggle('off', n <= 0 || P.fat.v >= FAT_MAX); } $('#fatBox').classList.toggle('rest', !!P.rest); const rs = $('#fatBox .rs'); if (rs) { const m = 15 / restMul(); rs.textContent = P.home && P.home.owe ? '숙박비가 밀려서 쉬어도 15분에 1씩만 회복' : `${homeOf().n}에서 쉬는 중 · ${Number.isInteger(m) ? m : m.toFixed(1)}분에 1씩 회복`; }
+  $('#fatBar').style.width = Math.min(100, P.fat.v / FAT_MAX * 100) + '%'; const ab = $('#adFat'); if (ab) { ab.classList.toggle('off', !fbLeft()); } $('#fatBox').classList.toggle('rest', !!P.rest); const rs = $('#fatBox .rs'); if (rs) { const m = 15 / restMul(); rs.textContent = P.home && P.home.owe ? '숙박비가 밀려서 쉬어도 15분에 1씩만 회복' : `${homeOf().n}에서 쉬는 중 · ${Number.isInteger(m) ? m : m.toFixed(1)}분에 1씩 회복`; }
 }
 const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2(), _floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function homeTap(e) {
@@ -3517,7 +3593,7 @@ function rewardPop(u) {
     const item = isSkin ? `<div class="rpSkin" style="--c:${sk.color || '#ff5a36'}"><img src="${thumbs[P.char] || ''}" alt=""></div>` : `<div class="rpTitle">${esc(u.name.replace(/^칭호 /, ''))}</div>`;
     const m = document.createElement('div'); m.id = 'rwPop';
     m.innerHTML = `<div class="rays"></div><div class="rpBox"><img class="rpBg" src="art/ui/kit/reward.png" alt=""><b class="rpRib">보상 획득!</b><div class="rpItem">${item}</div><div class="rpName">${esc(isSkin ? '스쿠터 도색' : '새 칭호')}<br><em>${esc(isSkin ? sk.name : u.name.replace(/^칭호 /, ''))}</em></div><small class="rpNeed">★ ${u.need}개 달성 보상</small><button class="gbtn red" id="rpOk">받기!</button></div>`;
-    document.body.appendChild(m); jingle('win'); 
+    document.body.appendChild(m); boing('reward'); 
     cfBurst();
     m.querySelector('#rpOk').onclick = () => { play('confirmation_002', .7); m.classList.add('out'); setTimeout(() => { m.remove(); res(); }, 300); };
   });
@@ -3646,10 +3722,11 @@ function renderBagHook() { const b = $('#bEnd'); if (b) b.onclick = playEnding; 
 const coarse = () => matchMedia('(pointer:coarse)').matches;
 async function wantLandscape() {
   if (!coarse()) return;
-  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) {}
-  const h = $('#rotHint'); if (h && !P.rotOff) h.classList.add('want');
+  try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {} // v9.8: 가로 고정·가로 권유 안내는 뺌
 }
-function setInGame(on) { document.body.classList.toggle('inGame', on); if (!on) $('#rotHint')?.classList.remove('want'); }
+let rotT = 0;
+function setInGame(on) { document.body.classList.toggle('inGame', on); const rh = $('#rotHint'); if (!rh) return; clearTimeout(rotT); rh.classList.remove('want');
+  if (on && !P.rotOff && coarse() && innerHeight > innerWidth) { void rh.offsetWidth; rh.classList.add('want'); rotT = setTimeout(() => rh.classList.remove('want'), 2400); } } // v9.9: 2.4초만 보이고 사라짐
 $('#rotX')?.addEventListener('click', () => { P.rotOff = true; save(); $('#rotHint').classList.remove('want'); });
 function openLobby() {
   setInGame(false);
@@ -3658,15 +3735,42 @@ function openLobby() {
   if (sayBox.el) sayBox.el.className = '';
   ensureP(); regenFat(); save();
   $('#lobby').classList.remove('hide'); initPreview(); chSel = P.char; gSel.scoot = P.scoot; gSel.skin = P.skin; gSel.kind = 'scoot'; gSel.id = P.scoot; renderLobby(); setPage(0, false);
-  setTimeout(() => checkRent().then(checkBills).then(() => { if (game.mode === 'lobby') renderLobby(); }), 900);
+  setTimeout(() => checkRent().then(checkBills).then(a2hsReward).then(() => { if (game.mode === 'lobby') renderLobby(); }), 900);
 }
 $('#lSound').onclick = () => openSettings();
 async function openSettings() {
   initAudio(); play('click_002', .5);
   const row = (k, n, ic) => `<label class="volr"><img src="${ic}" alt=""><span>${n}</span><input type="range" min="0" max="100" step="5" value="${Math.round(VOL[k] * 100)}" data-k="${k}"><b>${Math.round(VOL[k] * 100)}</b></label>`;
-  const pr = modal({ title: '설정', body: `<div class="setp">${row('bgm', '배경음악', 'art/ui/kit/ic_snd.png')}${row('sfx', '효과음 · 목소리', 'art/ui/ph/msg.png')}<small>볼륨은 이 기기에 저장돼요</small></div>`, ok: '확인', cancel: null, icon: '<img src="art/ui/ph/set.png" alt="" style="width:64px">' });
-  setTimeout(() => document.querySelectorAll('.setp input').forEach(i => { i.oninput = () => { VOL[i.dataset.k] = i.value / 100; i.nextElementSibling.textContent = i.value; soundOn = true; applyVol(); }; i.onchange = () => { if (i.dataset.k === 'sfx') play('confirmation_001', .8); }; }), 30);
+  const pr = modal({ title: '설정', body: `<div class="setp">${row('bgm', '배경음악', 'art/ui/kit/ic_snd.png')}${row('sfx', '효과음 · 목소리', 'art/ui/ph/msg.png')}${isCoarse ? `<label class="volr"><img src="art/ui/kit/ic_uturn.png" alt=""><span>코너링 보조</span><input type="checkbox" id="setAssist"${P.assist !== false ? ' checked' : ''} style="width:26px;height:26px"><b></b></label>` : ''}<label class="volr"><img src="art/ui/kit/ic_set.png" alt=""><span>화질</span><select id="setGfx" style="font-size:14px;border-radius:8px;padding:2px 6px"><option value="auto"${(P.gfx || 'auto') === 'auto' ? ' selected' : ''}>자동</option><option value="high"${P.gfx === 'high' ? ' selected' : ''}>고화질</option><option value="save"${P.gfx === 'save' ? ' selected' : ''}>절약</option></select><b></b></label><div class="row" style="margin-top:8px;gap:6px;justify-content:center"><button class="gbtn blue" id="setExp" style="font-size:13px"><img src="art/ui/kit/ic_home.png" alt="" style="width:20px;vertical-align:middle"> 기록 내보내기</button><button class="gbtn" id="setImp" style="font-size:13px"><img src="art/ui/kit/ic_restart.png" alt="" style="width:20px;vertical-align:middle"> 기록 불러오기</button></div><small>볼륨은 이 기기에 저장돼요${isCoarse ? ' · 코너링 보조: 조이스틱을 옆으로 밀면 다음 길로 알아서 90° 꺾어요' : ''}</small></div>`, ok: '확인', cancel: null, icon: '<img src="art/ui/ph/set.png" alt="" style="width:64px">' });
+  setTimeout(() => { document.querySelectorAll('.setp input[type=range]').forEach(i => { i.oninput = () => { VOL[i.dataset.k] = i.value / 100; i.nextElementSibling.textContent = i.value; soundOn = true; applyVol(); }; i.onchange = () => { if (i.dataset.k === 'sfx') play('confirmation_001', .8); }; }); $('#setGfx') && ($('#setGfx').onchange = e => { P.gfx = e.target.value; if (P.gfx === 'auto') { P.gfxLv = 2; GFX.lv = -1; } save(); play('click_002', .5); }); $('#setExp') && ($('#setExp').onclick = e => { e.stopPropagation(); exportSave(); }); $('#setImp') && ($('#setImp').onclick = e => { e.stopPropagation(); importSave(); }); const as = $('#setAssist'); if (as) as.onchange = () => { P.assist = as.checked; save(); play('click_002', .5); }; }, 30);
   await pr;
+}
+
+/* v9.8 진행 기록 옮기기: 아이폰 홈 화면 앱·다른 기기로 옮길 때 코드로 복사/붙여넣기 */
+const b64u = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const ub64 = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), c => c.charCodeAt(0)); };
+async function packSave() {
+  save(); const raw = new TextEncoder().encode(localStorage.getItem(KEY) || '{}');
+  if (window.CompressionStream) { const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); return 'EATS1z.' + b64u(z); }
+  return 'EATS1.' + b64u(raw);
+}
+async function unpackSave(code) {
+  code = (code || '').trim().replace(/\s+/g, ''); const m = code.match(/^EATS1(z?)\.([A-Za-z0-9_-]+)$/); if (!m) throw new Error('코드 모양이 달라요');
+  let u8 = ub64(m[2]); if (m[1]) u8 = new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const d = JSON.parse(new TextDecoder().decode(u8)); if (!d || !d.look) throw new Error('게임 기록이 아니에요'); return d;
+}
+async function exportSave() {
+  const code = await packSave();
+  const pr = modal({ title: '기록 내보내기', body: `아래 코드를 복사해서, 옮길 곳(홈 화면 앱·다른 기기)의 <b>설정 → 기록 불러오기</b>에 붙여 넣으세요.<textarea id="svCode" readonly style="width:100%;height:96px;margin-top:8px;font-size:11px;border-radius:10px;padding:6px;word-break:break-all">${code}</textarea>`, ok: '코드 복사', cancel: '닫기', icon: '<img src="art/ui/kit/ic_home.png" alt="" style="width:56px">' });
+  setTimeout(() => { const t = $('#svCode'); if (t) t.onclick = () => t.select(); }, 30);
+  if (await pr) { try { await navigator.clipboard.writeText(code); toastL('코드를 복사했어요!'); } catch (e) { const t = document.createElement('textarea'); t.value = code; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); toastL('코드를 복사했어요!'); } catch (e2) { toastL('복사가 안 돼요. 코드를 길게 눌러 직접 복사해 주세요'); } t.remove(); } }
+}
+async function importSave() {
+  const pr = modal({ title: '기록 불러오기', body: `내보내기로 받은 코드를 붙여 넣으세요.<br><small>지금 이 기기의 기록은 불러온 기록으로 바뀌어요</small><textarea id="svIn" placeholder="EATS1z.…" style="width:100%;height:96px;margin-top:8px;font-size:11px;border-radius:10px;padding:6px"></textarea>`, ok: '불러오기', cancel: '닫기', icon: '<img src="art/ui/kit/ic_home.png" alt="" style="width:56px">' });
+  let val = ''; setTimeout(() => { const t = $('#svIn'); if (t) t.oninput = () => { val = t.value; }; }, 30);
+  if (!(await pr)) return;
+  try { const d = await unpackSave(val); localStorage.setItem(KEY, JSON.stringify(d)); await modal({ title: '불러왔어요!', body: `${esc(d.name || '라이더')}님의 기록이에요. 새로 시작할게요.`, ok: '확인', cancel: null }); location.reload(); }
+  catch (e) { play('error_004', .6); await modal({ title: '불러오지 못했어요', body: esc(e.message || '코드를 다시 확인해 주세요'), ok: '확인', cancel: null }); }
 }
 
 /* --- 처음 시작: 캐릭터 고르기 --- */
@@ -3699,7 +3803,7 @@ async function startStage(id) {
   if (P.fat.v < cost) {
     play('error_004', .6);
     const has = Object.keys(P.bag).some(k => P.bag[k] > 0);
-    await modal({ title: '피로도가 부족해요', body: `이 스테이지는 피로도 <b>${cost}</b>이 필요해요 (지금 ${Math.floor(P.fat.v)}).<br>사우나에서 쉬거나${has ? ' 가방의 간식을 먹으면' : ''} 회복돼요.<br><small>그냥 두면 15분에 1, 사우나에서 쉬기 중이면 10분에 1씩 차요.</small>`, ok: adLeft() > 0 ? `광고 보고 +${AD_FAT}` : '알겠어요', cancel: adLeft() > 0 ? '닫기' : null }).then(v => v && adLeft() > 0 && watchAd());
+    await modal({ title: '피로도가 부족해요', body: `이 스테이지는 피로도 <b>${cost}</b>이 필요해요 (지금 ${Math.floor(P.fat.v)}).<br>사우나에서 쉬거나${has ? ' 가방의 간식을 먹으면' : ''} 회복돼요.<br><small>그냥 두면 15분에 1, 사우나에서 쉬기 중이면 10분에 1씩 차요.</small>`, ok: fbLeft() ? '피드백 보내고 풀 충전' : '알겠어요', cancel: fbLeft() ? '닫기' : null }).then(v => v && fbLeft() && sendFeedback());
     return false;
   }
   P.fat.v -= cost; P.rest = false; useRentGame(); save();
@@ -3723,8 +3827,9 @@ async function startStage(id) {
   game.stageDef = s;
   setupWorld(); updateSky();
   $('#lobby').classList.add('hide'); $('#endS').classList.add('hide');
-  document.body.classList.remove('tutOn'); Object.assign(game, { mode: 'play', paused: false, tut: null, order: null, jobs: [], orders: [], v: 0, phoneOpen: false, appOpen: true, hp: 100, crash: null, slide: null, accident: null, intro: null, invul: 2, shake: 0, ceremony: null, dialog: null, inside: null });
+  document.body.classList.remove('tutOn'); Object.assign(game, { mode: 'play', paused: false, tut: null, noCars: false, order: null, jobs: [], orders: [], v: 0, phoneOpen: false, appOpen: true, hp: 100, crash: null, slide: null, accident: null, intro: null, invul: 2, shake: 0, ceremony: null, dialog: null, inside: null });
   game.riding = false; game.head = game.scooterHead; scooter.userData.phone.visible = true;
+  if (needTutorial()) game.noCars = true; // v9.9: 튜토리얼 판은 처음부터 차 없음
   { const h = game.scooterHead, side = new THREE.Vector3(-Math.cos(h), 0, Math.sin(h)); const p = game.scooterPos.clone().addScaledVector(side, 1.25); p.y = .3;
     const cc0 = city.center, fa = Math.atan2(p.x - cc0.cx, p.z - (cc0.cz + 2)); // 편의점을 등지고 카메라를 바라봄
     game.pos.copy(p); game.head = fa; game.intro = { t: -1.1, p, face: fa, clip: null }; game.act = null; game.give = null; game.boost = { e: 100, on: false }; boostHeld = false; snaps.length = 0; game.rewind = null; document.body.classList.remove('rewinding'); }
@@ -3792,13 +3897,68 @@ window.stageFail = function stageFail(why, acc) {
 $('#bQuit').onclick = () => { game.paused = false; $('#pauseM').classList.add('hide'); if (ac) ac.resume(); if (game.run && !game.run.over) { game.run.over = true; } openLobby(); };
 $('#bSound').onclick = () => openSettings();
 addEventListener('pointerdown', () => { initAudio(); if (game.mode === 'title') bgm('lobby'); }, { once: true });
-$('#bNew').onclick = () => { initAudio(); bgm('lobby'); hideTitleCrew(); if (!store.load()) { P = fresh(); } ensureP(); save(); if (!P.starter && !totalStars()) openPick(); else openLobby(); };
+/* v9.8 홈 화면에 추가: 링크(카톡·인스타·브라우저)로 들어와 PLAY를 누르면 '잠깐!' 팝업 → 방법 안내 또는 바로 설치. 홈 화면 앱으로 처음 열면 100 다이아 */
+const A2HS_DIA = 100;
+let a2hsEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); a2hsEvt = e; });
+const UA = navigator.userAgent || '';
+const env = {
+  standalone: () => (matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true),
+  ios: /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1),
+  android: /Android/i.test(UA),
+  kakao: /KAKAOTALK/i.test(UA), insta: /Instagram/i.test(UA), inapp: /KAKAOTALK|Instagram|FBAN|FBAV|NAVER|Line\/|DaumApps|everytimeApp/i.test(UA),
+  iframe: (() => { try { return window.top !== window.self; } catch (e) { return true; } })(),
+};
+function a2hsGuide(kind) {
+  const img = { ios: 'art/ui/guide_ios.webp', and: 'art/ui/guide_and.webp', app: 'art/ui/guide_app.webp' }[kind];
+  const txt = {
+    ios: '① 아래쪽 <b>공유 버튼</b>(네모에 위쪽 화살표)을 눌러요<br>② 목록을 내려 <b>「홈 화면에 추가」</b>를 눌러요<br>③ 오른쪽 위 <b>「추가」</b> → 홈 화면의 <b>배달의 잇츠</b> 아이콘으로 열어요',
+    and: '① 오른쪽 위 <b>⋮ 메뉴</b>를 눌러요<br>② <b>「홈 화면에 추가」</b>(또는 「앱 설치」)를 눌러요<br>③ <b>「추가」</b> → 홈 화면의 <b>배달의 잇츠</b> 아이콘으로 열어요',
+    app: `① 오른쪽 위(인스타그램은 ⋯, 카카오톡은 ⋮ 또는 공유) <b>메뉴</b>를 눌러요<br>② <b>「${env.ios ? 'Safari' : '다른 브라우저'}로 열기」</b>를 눌러요<br>③ 열린 ${env.ios ? 'Safari' : '크롬'}에서 PLAY → 「예」를 누르면 다음 방법이 나와요`,
+  }[kind];
+  return modal({ title: kind === 'app' ? '먼저 브라우저로 열어 주세요' : '홈 화면에 추가하는 방법', body: `<img src="${img}" alt="" style="width:100%;max-width:420px;border-radius:14px;display:block;margin:0 auto 8px" onerror="this.remove()"><div style="text-align:left;line-height:1.6">${txt}</div><small>홈 화면 아이콘으로 처음 열면 💎 <b>${A2HS_DIA}</b>을 드려요${env.ios ? '<br>※ 아이폰은 홈 화면 앱의 기록이 사파리와 따로 저장돼요. 이어서 하려면 먼저 <b>설정 → 기록 내보내기</b>로 코드를 복사해 두세요' : ''}</small>`, ok: '알겠어요', cancel: '이대로 할게요' });
+}
+async function a2hsGate() {
+  if (!isCoarse || env.standalone() || env.iframe || sessionStorage.getItem('eats_a2hs_skip')) return true;
+  const yes = await modal({ title: '잠깐!', body: `배달의 잇츠는 아직 앱으로 정식 출시되지 않았어요.<br>링크로 열면 주소창 때문에 화면이 좁아서 운전하기 어려워요.<br><b>「홈 화면에 추가」</b>로 열면 앱처럼 넓은 화면으로 할 수 있어요!<br><small>홈 화면 아이콘으로 처음 열면 💎 ${A2HS_DIA} 선물</small>`, ok: '예', cancel: '이대로 괜찮아요', icon: '<img src="art/icon192.png" alt="" style="width:72px;border-radius:16px">' });
+  if (!yes) { sessionStorage.setItem('eats_a2hs_skip', '1'); return true; }
+  if (a2hsEvt) { try { a2hsEvt.prompt(); const r = await a2hsEvt.userChoice; a2hsEvt = null; if (r && r.outcome === 'accepted') { toastL('홈 화면의 배달의 잇츠 아이콘으로 열어 주세요!'); return false; } } catch (e) {} }
+  if (env.kakao) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); return false; } // 카톡은 바로 사파리·크롬으로
+  if (env.insta && env.android) { location.href = 'intent://' + location.href.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end'; return false; } // 안드로이드 인스타 → 크롬
+  const go = await a2hsGuide(env.inapp ? 'app' : env.ios ? 'ios' : 'and');
+  if (!go) { sessionStorage.setItem('eats_a2hs_skip', '1'); return true; }
+  return false;
+}
+async function a2hsReward() {
+  if (!P || P.a2hsDia || !env.standalone()) return;
+  P.a2hsDia = true; P.dia = (P.dia || 0) + A2HS_DIA; save(); renderLobby(); boing('reward');
+  await modal({ title: '홈 화면 앱으로 오셨네요!', body: `넓은 화면으로 즐겨 주셔서 고마워요<br>💎 <b>+${A2HS_DIA}</b>`, ok: '받기', cancel: null, icon: '<img src="art/ui/dia.png" alt="" style="width:64px">' });
+}
+$('#bNew').onclick = async () => { if (!(await a2hsGate())) return; initAudio(); bgm('lobby'); hideTitleCrew(); if (!store.load()) { P = fresh(); } ensureP(); save(); if (!P.starter && !totalStars()) openPick(); else openLobby(); };
 function hype(text, kind, dur = 1500) { const e = $('#hypeB'); if (!e) return; e.innerHTML = `<b class="hype">${esc(text)}</b>`; e.className = kind; void e.offsetWidth; e.classList.add('on'); clearTimeout(hype.t); hype.t = setTimeout(() => e.classList.remove('on'), dur); }
 
 /* ============ 루프 ============ */
 let last = performance.now(), miniT = 0, skyT = 0;
+// v9.8 화질 자동 조절: 0 절약 · 1 보통 · 2 고화질. 자동이면 플레이 중 4초 평균 40fps 아래로 떨어질 때 한 단계씩 낮춤
+const GFX = { lv: -1, acc: 0, n: 0 };
+function applyGfx(lv) {
+  if (GFX.lv === lv) return; GFX.lv = lv;
+  renderer.setPixelRatio(lv >= 2 ? Math.min(devicePixelRatio, 1.75) : lv === 1 ? Math.min(devicePixelRatio, 1.25) : 1);
+  camera.far = lv === 0 ? 330 : 900; camera.updateProjectionMatrix(); if (scene.fog) { scene.fog.near = lv === 0 ? 100 : 140; scene.fog.far = lv === 0 ? 310 : 440; }
+  _rsW = 0; // 다음 프레임에 크기 다시 맞춤
+}
+function gfxTick(dt) {
+  if (!P) return; const mode = P.gfx || 'auto';
+  if (mode === 'high') return applyGfx(2); if (mode === 'save') return applyGfx(0);
+  if (GFX.lv < 0) applyGfx(P.gfxLv ?? 2);
+  if (game.mode !== 'play' || dt <= 0 || dt > .25 || document.hidden) return;
+  GFX.acc += dt; GFX.n++;
+  if (GFX.acc >= 4) { const fps = GFX.n / GFX.acc; GFX.acc = 0; GFX.n = 0; if (fps < 40 && GFX.lv > 0) { applyGfx(GFX.lv - 1); P.gfxLv = GFX.lv; save(); } }
+}
+let _gfxLast = 0;
 function loop(now) {
   requestAnimationFrame(loop);
+  { const d = _gfxLast ? (now - _gfxLast) / 1000 : 0; _gfxLast = now; gfxTick(d); try { ctlTick(Math.min(d, .1)); } catch (e) {} }
+  if (canvas.clientWidth !== _rsW || canvas.clientHeight !== _rsH) resize();
   let dt = Math.min(.05, (now - last) / 1000); last = now;
   if (game.slowmo > 0) { game.slowmo -= dt; dt *= .35; }
   if (game.mode === 'play' && game.paused) { renderer.render(INT.on ? INT.scene : scene, INT.on ? INT.cam : camera);
@@ -3858,7 +4018,8 @@ function hideTitleCrew() { if (titleCrew.g) { scene.remove(titleCrew.g); titleCr
 const TITLE_TP = ['center', 'tree', 'shop', 'store'];
 const loader0 = newLoader();
 const fix = o => { o.traverse(m => { if (m.isMesh) { m.material = new THREE.MeshLambertMaterial({ map: m.material.map, color: m.material.color }); } }); return o; };
-const getGlb = async u => { try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); const r = await fetch(u + '.txt', { signal: ac.signal }).finally(() => clearTimeout(tm)); if (!r.ok) return null; const t = (await r.text()).trim(); const b = Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer; return await new Promise(res => loader0.parse(b, u.slice(0, u.lastIndexOf('/') + 1), gl => res(gl.scene), () => res(null))); } catch (e) { return null; } };
+const LD = { n: 0, d: 0 }; // 불러오기 진행(개수)
+const getGlb = async u => { LD.n++; try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); const r = await fetch(u + '.txt', { signal: ac.signal }).finally(() => clearTimeout(tm)); if (!r.ok) return null; const t = (await r.text()).trim(); const b = Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer; return await new Promise(res => loader0.parse(b, u.slice(0, u.lastIndexOf('/') + 1), gl => res(gl.scene), () => res(null))); } catch (e) { return null; } finally { LD.d++; } };
 async function loadTp(names) { const o = await Promise.all(names.map(n => getGlb(`assets/tripo/${n}.glb`))); o.forEach((x, i) => { if (x) ASSETS.tp[names[i]] = fix(x); }); }
 async function loadAssets() {
   const [shops] = await Promise.all([Promise.all(['a', 'b', 'c', 'd'].map(k => getGlb(`assets/city/building-small-${k}.glb`))), loadTp(TITLE_TP)]);
@@ -3887,14 +4048,15 @@ new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) {
 const bootP = (async () => { try {
   try { await Promise.all([document.fonts.load('40px "Ddeok"'), document.fonts.load('700 16px "Hwang"'), document.fonts.load('40px "Climate"'), document.fonts.load('40px "EnLat"', 'A')]); } catch (e) {}
   $('#loading').textContent = '3D 소품 불러오는 중…';
-  await loadAssets();
+  const ldT = setInterval(() => { const el = $('#loading'); if (el && !el.classList.contains('fail') && LD.n) el.textContent = `3D 소품 불러오는 중… ${Math.min(99, Math.round(LD.d / LD.n * 100))}%`; }, 200);
+  try { await loadAssets(); } finally { clearInterval(ldT); }
   ensureP();
   P.city = 'seoul'; P.min = 10 * 60 + 30; // 메인 화면은 맑은 낮의 서울센터
   P.cityObj = CITIES.find(c => c.id === P.city) || CITIES[0];
   buildCity(P.cityObj); updateSky();
   // 타이틀이 뜬 뒤 남은 모델을 뒤에서 받기 (내 캐릭터 → 나머지 → 보행자)
   setTimeout(() => { loadRest(); }, 300);
-  window.__booted = true;
+  window.__booted = true; document.body.classList.add('booted');
   $('#loading').textContent = 'PC: WASD 운전 · E 휴대폰 · F 수령/배달 · 스페이스 브레이크 · 마우스 드래그 시점 / 모바일: 화면 버튼';
 } catch (e) { console.error('boot', e); window.__bootFail && window.__bootFail(e && e.message || e); throw e; } })();
 window.__eats = { game, get P() { return P; }, city, cam, get nav() { return { rib: ribbon && ribbon.visible, n: ribbon && ribbon.geometry.attributes.position && ribbon.geometry.attributes.position.count, ch: chevrons && chevrons.count, pts: game.path && game.path.pts.map(p => [p.x | 0, p.z | 0]) }; } };
