@@ -255,12 +255,12 @@ body.country #lobby{background:radial-gradient(120% 90% at 50% 30%,#9fd27f 0%,#4
 .stc .tag{display:inline-block;margin-top:8px;background:#0004;border-radius:999px;padding:2px 10px;font-size:12px}
 /* 캐릭터 */
 .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-.chc{position:relative;border-radius:20px;padding:0;min-height:190px;overflow:hidden;background:#fff1;box-shadow:0 5px 0 #0005;color:#fff;text-align:center}
-.chc img{width:100%;height:140px;object-fit:cover;object-position:top;display:block}
+.chc{position:relative;border-radius:20px;padding:0;min-height:0;overflow:hidden;background:#fff1;box-shadow:0 5px 0 #0005;color:#fff;text-align:center}
+.chc img{width:100%;height:auto;aspect-ratio:6/5;object-fit:cover;object-position:50% 2%;display:block;-webkit-mask:linear-gradient(#000 82%,#0000);mask:linear-gradient(#000 82%,#0000)}
 .chc .en{display:block;font-size:20px;margin-top:2px;color:#ffd23f}
 .chc small{display:block;font-family:var(--disp);font-size:14px;padding-bottom:10px}
 .chc.on{outline:4px solid #ffd23f;outline-offset:-4px}
-.chc .lk{position:absolute;right:6px;top:6px;font-family:var(--num);font-size:15px;color:#ffe066;background:#0009;border-radius:999px;padding:2px 9px;display:flex;align-items:center;gap:3px}.chc .lk img{width:16px;height:16px;object-fit:contain;display:inline}
+.chc .lk{position:absolute;right:6px;top:6px;z-index:1;font-size:13px!important;font-family:var(--num);font-size:15px;color:#ffe066;background:#0009;border-radius:999px;padding:2px 9px;display:flex;align-items:center;gap:3px}.chc .lk img{width:16px;height:16px;object-fit:contain;display:inline;aspect-ratio:auto;-webkit-mask:none;mask:none}
 .subh{font-family:var(--disp);font-size:18px;margin:18px 0 8px}
 .skinrow{display:flex;gap:10px;flex-wrap:wrap}
 .skin{width:64px;height:64px;min-height:0;border-radius:18px;padding:0;border:4px solid #fff3;position:relative;box-shadow:0 4px 0 #0005}
@@ -367,6 +367,7 @@ body.trOn #say,body.trOn #emote,body.trOn #catBub{visibility:hidden!important}
 .skin.sel{transform:scale(1.12);box-shadow:0 0 0 3px #fff,0 4px 0 #0005}
 .gcard,.skin,.chc{transition:transform .18s cubic-bezier(.2,1.6,.4,1)}.gcard:active,.skin:active,.chc:active{transform:scale(.95)}
 .chc.using:before{content:"출발 중";position:absolute;left:8px;top:8px;background:#ffd23f;color:#3a2400;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:700;z-index:1}
+@media (max-width:760px),(orientation:portrait){.grid2:has(.chc){grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.chc{border-radius:16px}.chc .en{font-size:15px}.chc small{font-size:11.5px;padding-bottom:7px}.chc .lk{font-size:11px!important;padding:1px 6px;right:4px;top:4px}.chc.using:before{font-size:10px;padding:1px 6px;left:4px;top:4px}}
 #pick{position:fixed;inset:0;z-index:30;color:#fff;background:radial-gradient(120% 90% at 50% 30%,#ff8a5c 0%,#c8407a 45%,#3a1d6e 100%)}
 #pick .ph{padding-top:18px;flex-wrap:wrap;row-gap:0}#pick .ph h2{font-size:clamp(20px,5.6vw,28px)}
 #pick .split{top:70px}
@@ -434,7 +435,7 @@ body.trOn #say,body.trOn #emote,body.trOn #catBub{visibility:hidden!important}
 #title .tlogo{position:relative;width:min(500px,88vw);aspect-ratio:1000/606;height:auto;display:block;margin:0 auto;filter:drop-shadow(0 12px 18px #0006);animation:logoFloat 3.4s 1.6s ease-in-out infinite}
 /* v9.24 사용자 로고(레이어 4장): 판 → 배달의 → 잇츠 → 핀 순서로 빠르게 커지며 자리 잡음 */
 #title .tlogo img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
-#title .tlogo .lb{animation:lgBoard .55s cubic-bezier(.2,1.5,.4,1) both}
+#title .tlogo:not(.ld) img{visibility:hidden;animation-play-state:paused!important}#title .tlogo .lb{animation:lgBoard .55s cubic-bezier(.2,1.5,.4,1) both}
 #title .tlogo .l1{animation:lgSlam .5s .28s cubic-bezier(.25,1.6,.45,1) both}
 #title .tlogo .l2{animation:lgSlam .5s .46s cubic-bezier(.25,1.6,.45,1) both}
 #title .tlogo .lp{transform-origin:12% 52%;animation:lgPin .6s .72s cubic-bezier(.3,1.8,.5,1) both}
@@ -695,9 +696,9 @@ body.inRoom #prompt,body.inRoom #say,body.inRoom #fuel,body.inRoom #speed,body.i
 @media (max-width:700px){#fatBox{left:auto;right:12px;top:128px;bottom:auto;min-width:0;width:200px;padding:6px 10px}#fatBox .h span{white-space:nowrap}#fatBox .h b{font-size:12px;white-space:nowrap}#adFat{font-size:12px}#homeAct{bottom:236px}}
 
 /* 메인 화면 2D: Gemini 배경 + 라이더 6명 컷아웃 애니메이션 */
-#title .t2d{position:absolute;inset:0;overflow:hidden;z-index:-1;background:#9fd8ff;transition:opacity .8s}
+#title .t2d{position:absolute;inset:0;overflow:hidden;z-index:-1;background:#3a3f4a;transition:opacity .8s}
 body.title3d #title .t2d{opacity:0;pointer-events:none}body.title3d #title .row{margin-bottom:6vh}
-#title .tbg{position:absolute;inset:-3%;background:url(art/title/bg.webp) center 30%/cover no-repeat;animation:tbgPan 26s ease-in-out infinite alternate}
+#title .tbg{position:absolute;inset:-3%;background:url(art/title/ix_l.webp) center/cover no-repeat;animation:tbgPan 26s ease-in-out infinite alternate}@media (orientation:portrait){#title .tbg{background-image:url(art/title/ix_p.webp)!important}}
 @keyframes tbgPan{from{transform:scale(1.02) translateX(-1%)}to{transform:scale(1.08) translateX(1%)}}
 #title .tcloud{position:absolute;top:6%;width:22vw;height:8vw;background:radial-gradient(closest-side,#fffe,#fff0);border-radius:50%;filter:blur(2px);opacity:.75;animation:tcl 40s linear infinite}
 #title .tcloud.c2{top:16%;width:16vw;height:6vw;animation-duration:55s;animation-delay:-20s}
@@ -712,7 +713,7 @@ body.title3d #title .t2d{opacity:0;pointer-events:none}body.title3d #title .row{
 #title .tspark{position:absolute;inset:0;background-image:radial-gradient(2px 2px at 20% 30%,#fff,#0000),radial-gradient(2px 2px at 70% 20%,#fff,#0000),radial-gradient(3px 3px at 85% 45%,#fff9,#0000),radial-gradient(2px 2px at 35% 12%,#fff,#0000);animation:tsp 3s ease-in-out infinite alternate;pointer-events:none}
 @keyframes tsp{from{opacity:.2}to{opacity:.9}}
 #title:has(.t2d) p{display:none}#title .row{margin-bottom:8vh}
-@media (orientation:portrait){#title .row{margin-bottom:0}#title .tcrew{flex-wrap:nowrap;width:98vw;gap:0;bottom:21vh}#title .tcrew img{height:min(22vh,29vw);margin:0 -1.2vw}#title .tcrew img:first-child,#title .tcrew img:last-child{height:min(27vh,35vw)}#title .tbg{background-position:center 20%}}
+@media (orientation:portrait){#title .row{margin-bottom:0}#title .tcrew{flex-wrap:nowrap;width:98vw;gap:0;bottom:21vh}#title .tcrew img{height:min(22vh,29vw);margin:0 -1.2vw}#title .tcrew img:first-child,#title .tcrew img:last-child{height:min(27vh,35vw)}#title .tbg{background-position:center}}
 
 /* 서비스 음식: 금색 비네트 + 빛줄기 팝업 */
 body.giftFx::after{content:'';position:fixed;inset:0;z-index:55;pointer-events:none;background:radial-gradient(ellipse at center,#0000 35%,#ffcf4a55 70%,#ff9a1fcc 100%);animation:gfx 1.4s ease-in-out infinite alternate}
@@ -1023,9 +1024,9 @@ body.shieldFx #view::after{content:'';position:fixed;inset:0;pointer-events:none
 <canvas id="view"></canvas>
 
 <section id="title">
-  <div class="t2d" aria-hidden="true"><div class="tbg"></div><div class="tcloud c1"></div><div class="tcloud c2"></div><div class="tspark"></div></div>
+  <div class="t2d" aria-hidden="true"><div class="tbg"></div></div>
   <div>
-    <div class="tlogo" role="img" aria-label="배달의 잇츠"><img class="lb" src="art/logo/board.webp" alt=""><img class="lp" src="art/logo/pin.webp" alt=""><img class="l1" src="art/logo/t1.webp" alt=""><img class="l2" src="art/logo/t2.webp" alt=""></div>
+    <div class="tlogo" role="img" aria-label="배달의 잇츠"><img class="lb" src="art/logo/board.webp" alt=""><img class="lp" src="art/logo/pin.webp" alt=""><img class="l1" src="art/logo/t1.webp" alt=""><img class="l2" src="art/logo/t2.webp" alt=""></div><script>(function(){var L=document.currentScript.previousElementSibling,im=[].slice.call(L.querySelectorAll("img")),go=function(){L.classList.add("ld")};Promise.all(im.map(function(x){return x.decode?x.decode().catch(function(){}):0})).then(go);setTimeout(go,3500)})()</script>
     <p>신호등 없는 무법 도시! 차를 피해 식기 전에 배달하고, 스테이지마다 별을 모아 귀여운 라이더와 스쿠터 도색을 해금하세요.</p>
     <div class="row"><button class="gbtn en" id="bNew">PLAY ▶</button></div>
     <div id="loading">불러오는 중…</div>
@@ -1147,6 +1148,6 @@ if(ios&&/Safari/i.test(ua)&&!/CriOS|FxiOS|EdgiOS/i.test(ua)){try{if(localStorage
 (function(){var f=false;try{f=window.top!==window.self}catch(e){f=true}
 if(!f&&'serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(r){r.update&&r.update();}).catch(function(){});fetch('index.html',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/game\.js\?v=([0-9.]+)/),cur=(document.querySelector('script[src*="game.js?v="]')||{}).src||'';if(m&&!cur.endsWith('v='+m[1])&&!sessionStorage.getItem('eats_rl')){sessionStorage.setItem('eats_rl','1');location.reload();}}).catch(function(){})});})();
 </script>
-<script type="module" src="game.js?v=9.24"></script>
+<script type="module" src="game.js?v=9.25"></script>
 </body>
 </html>

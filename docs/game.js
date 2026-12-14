@@ -38,13 +38,13 @@ const randomLook = () => ({ skin: ri(SKIN), eyes: ri(EYES), brows: ri(BROWS), mo
 function ri(a) { return Math.floor(Math.random() * a.length); }
 
 const SCOOTERS = [
-  // cd = 부스터 쿨타임(초), shield = 스테이지마다 막아 주는 사고 횟수, fly = 부스터로 하늘을 날아 점프
-  { id: 's50', ut: 1, name: '낡은 씽씽이', price: 0, top: 22, acc: 11, handle: 1.9, tank: 5, cd: 6, color: '#ff5a36', desc: '센터에서 물려받은 꼬질꼬질 중고. 일단 굴러는 가요' },
-  { id: 'b125', ut: 2, name: '바람 125', price: 120000, top: 27, acc: 14, handle: 2.1, tank: 7, cd: 5, color: '#6fd3f5', desc: '직선이 시원한 125cc' },
-  { id: 'ev', ut: 3, name: '번개 E', price: 320000, top: 31, acc: 18, handle: 2.5, tank: 9, cd: 4, color: '#22b07d', desc: '전기 모터, 가속과 코너링 최상' },
-  { id: 'rx', ut: 5, name: '황금 로켓', price: 0, dia: 200, top: 35, acc: 21, handle: 2.8, tank: 11, cd: 3, shield: 1, color: '#ffb020', desc: '스테이지마다 사고 1번은 보호막이 막아 줘요' },
-  { id: 'sx', ut: 7, name: '은하 크루저', price: 0, dia: 500, top: 37, acc: 23, handle: 3.0, tank: 12, cd: 2, shield: 2, auto: .15, color: '#7c5cff', desc: '사고 2번까지 보호막 + 15% 확률 자율 회피. 부스터 쿨타임 2초' },
-  { id: 'wing', ut: 9, name: '스카이 윙', price: 0, dia: 1000, top: 39, acc: 25, handle: 3.2, tank: 14, cd: 1, shield: 2, fly: true, flyTip: '부스터를 빠르게 두 번 누르면 하늘을 날아요', auto: .25, color: '#4fd8ff', desc: '부스터를 빠르게 두 번 누르면 하늘을 날아요(날면서 방향 조절 가능)! 사고 2번 보호막 + 25% 확률 자율 회피, 쿨타임 1초' },
+  // v9.25 사용자 요청: 부스터 쿨타임 없음 → bd = 부스터 게이지가 초당 줄어드는 양(작을수록 오래), bm = 부스터 속도 배율, shield = 스테이지마다 막아 주는 사고 횟수, fly = 부스터로 하늘을 날아 점프
+  { id: 's50', ut: 1, name: '낡은 씽씽이', price: 0, top: 22, acc: 11, handle: 1.9, tank: 5, bd: 34, bm: 1.4, color: '#ff5a36', desc: '센터에서 물려받은 꼬질꼬질 중고. 일단 굴러는 가요' },
+  { id: 'b125', ut: 2, name: '바람 125', price: 120000, top: 27, acc: 14, handle: 2.1, tank: 7, bd: 30, bm: 1.45, color: '#6fd3f5', desc: '직선이 시원한 125cc' },
+  { id: 'ev', ut: 3, name: '번개 E', price: 320000, top: 31, acc: 18, handle: 2.5, tank: 9, bd: 26, bm: 1.5, color: '#22b07d', desc: '전기 모터, 가속과 코너링 최상' },
+  { id: 'rx', ut: 5, name: '황금 로켓', price: 0, dia: 200, top: 35, acc: 21, handle: 2.8, tank: 11, bd: 22, bm: 1.55, shield: 1, color: '#ffb020', desc: '스테이지마다 사고 1번은 보호막이 막아 줘요' },
+  { id: 'sx', ut: 7, name: '은하 크루저', price: 0, dia: 500, top: 37, acc: 23, handle: 3.0, tank: 12, bd: 18, bm: 1.6, shield: 2, auto: .15, color: '#7c5cff', desc: '사고 2번까지 보호막 + 15% 확률 자율 회피.' },
+  { id: 'wing', ut: 9, name: '스카이 윙', price: 0, dia: 1000, top: 39, acc: 25, handle: 3.2, tank: 14, bd: 14, bm: 1.65, shield: 2, fly: true, flyTip: '부스터를 빠르게 두 번 누르면 하늘을 날아요', auto: .25, color: '#4fd8ff', desc: '부스터를 빠르게 두 번 누르면 하늘을 날아요(날면서 방향 조절 가능)! 사고 2번 보호막 + 25% 확률 자율 회피' },
 ];
 const PHONES = [
   { id: '3g', name: '3G 폴더 감성', fee: 15000, lag: 3.2, tap: 1.4, sorts: ['new'] },
@@ -859,7 +859,7 @@ function buildCity(C) {
       if (ASSETS.tp.shop) {
         const b = tp('shop', l.col && new THREE.Color(0xffffff).lerp(new THREE.Color(l.col), .15)); b.position.set(cx + face * (w / 2 - 4.9), .3, cz); b.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2; g.add(b);
         const sign = shopSign(l); sign.position.set(cx + face * (w / 2 + .2), 6.5, cz); sign.rotation.y = face * Math.PI / 2; g.add(sign);
-        city.builds.push({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - w / 2, z1: cz + w / 2 });
+        city.builds.push(modelRect(b, cx, cz, w));
         continue;
       }
       if (ASSETS.shops.length) { const b = ASSETS.shops[city.rests.indexOf(l) % ASSETS.shops.length].clone(); b.scale.setScalar(w); b.position.set(cx, .3, cz); b.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2; g.add(b); }
@@ -872,7 +872,7 @@ function buildCity(C) {
     }
     if (ASSETS.tp.store && Math.random() < .12) {
       const b = tp('store'); b.position.set(cx + face * (w / 2 - 4.4), .3, cz); b.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2; g.add(b);
-      city.builds.push({ x0: cx - w / 2, x1: cx + w / 2, z0: cz - w / 2, z1: cz + w / 2 });
+      city.builds.push(modelRect(b, cx, cz, w));
       continue;
     }
     const roll = Math.random(), mat = pick(mats), H = rnd(C.h[0], C.h[1]);
@@ -1240,7 +1240,7 @@ function respawnCar(c, far) {
     const ln = Math.random() < .5 ? 1 : 0, x = vert ? line * S - dir * LANE(ln) : s, z = vert ? s : line * S + dir * LANE(ln);
     if (Math.hypot(x - game.pos.x, z - game.pos.z) < (far ? CAR_MIN_D : 25)) continue;
     if (cars.some(o => o !== c && o.m.visible && Math.hypot(o.m.position.x - x, o.m.position.z - z) < 12)) continue; // 다른 차 위에 생기지 않게
-    Object.assign(c, { vert, dir, line, ln, s, v: c.base * .6, born: game.t, off: 0, wait: 0, honked: false, brk: null, idle: 0, yw: 0 }); c.m.position.set(x, 0, z); c.m.visible = true; return true; // v9.10: 위치를 바로 옮겨 둬야 같은 프레임에 다른 차가 같은 자리에 안 생김
+    Object.assign(c, { vert, dir, line, ln, s, v: c.base * .6, born: game.t, off: 0, yo: 0, wait: 0, honked: false, brk: null, idle: 0, yw: 0 }); c.m.position.set(x, 0, z); c.m.visible = true; return true; // v9.10: 위치를 바로 옮겨 둬야 같은 프레임에 다른 차가 같은 자리에 안 생김
   }
   return false; // 놓을 곳이 없으면 이번 프레임은 숨겨 두고 다음에 다시 시도
 }
@@ -1290,7 +1290,6 @@ function updateCars(dt, cong) {
           else if (gs > 0) { target = Math.min(target, Math.max(0, (gs - 9) * 2)); if (c.v < 1.5 && gs < 14) { c.wait = (c.wait || 0) + dt; if (c.wait > .35 && !c.honked) { c.honked = true; honk(c); } } }
         } else { c.wait = 0; c.honked = false; }
       }
-      c.off = lerp(c.off || 0, pass ? 1 : 0, Math.min(1, dt * 2.2));
       if (pass) target = Math.min(target, 6);
       // 무법 교차로: 신호 없음. 교차로 안에 다른 방향 차가 있으면 그때만 살짝 양보(겹치지 않게)
       const ax = c.vert ? 'v' : 'h', mI = Math.round(c.s / S);
@@ -1316,6 +1315,7 @@ function updateCars(dt, cong) {
           if (!perp && o.dir !== c.dir && (c.off || 0) < .3 && (o.off || 0) > .3) continue; // 마주 오는 차가 비켜 가는 중이면 그쪽이 양보
           if (perp) { const ox = o.vert ? 0 : o.dir, oz = o.vert ? o.dir : 0, f2 = -dx * ox - dz * oz, l2 = Math.abs(-dx * oz + dz * ox); if (f2 > 0 && f2 < 10 && l2 < 3.8 && k0(o) > ci) continue; } // 서로 막으면 번호 작은 차가 먼저
           lim = Math.min(lim, f - (perp ? 4.2 : 5.6)); }
+        if (T3.on) for (const r of T3.riders) { if (r.d < 0 || (r.wait && Math.abs(Math.sin(r.head) * fx + Math.cos(r.head) * fz) < .5)) continue; const dx = r.g.position.x - mx, dz = r.g.position.z - mz; const f = dx * fx + dz * fz, l = Math.abs(dx * fz - dz * fx); if (f > 0 && f < 11 && l < 2.4) lim = Math.min(lim, f - 4.4); }
         for (const p of peds) { if (!p.m.visible || p.knock) continue; const dx = p.m.position.x - mx, dz = p.m.position.z - mz; if (Math.abs(dx) > 11 || Math.abs(dz) > 11) continue;
           const f = dx * fx + dz * fz, l = Math.abs(dx * fz - dz * fx); if (f > 0 && f < 11 && l < 2.1) lim = Math.min(lim, f - 4.2); }
         if (lim < 99) { target = Math.min(target, Math.max(0, lim * 1.6)); if (lim < .2) c.v = 0; }
@@ -1324,12 +1324,17 @@ function updateCars(dt, cong) {
       const brk = carBrake(c, dt); if (brk) target = 0; else if (c.brk) target = Math.min(target, c.v); // 반응 시간 동안은 그대로 달림
       c.v = target < c.v ? Math.max(target, c.v - (brk ? BRAKE_A : c.panic && c.panic.t < 1 ? 42 : 20) * dt) : Math.min(target, c.v + 6 * dt);
       c.s += c.dir * c.v * dt; spinWheels(c.m, c.v * dt, game.t, c.v);
+      { // v9.25: 비켜 가기는 앞으로 나아간 만큼만 옆으로(제자리 옆 슬라이딩 없음), 차 머리도 진행 방향으로
+        const o0 = c.off || 0, stp = c.v * dt / 8; c.off = pass ? Math.min(1, o0 + stp) : Math.max(0, o0 - stp);
+        const e0 = o0 * o0 * (3 - 2 * o0), e1 = c.off * c.off * (3 - 2 * c.off), ds = c.v * dt;
+        const yo = ds > 1e-4 ? clamp(Math.atan2((e1 - e0) * 5.2, ds), -.6, .6) : (c.yo || 0) * .9;
+        c.yo = lerp(c.yo || 0, yo, Math.min(1, dt * 10)); }
       // 이유 없이 오래 서 있는 차는 플레이어 눈 밖에서 다른 곳으로 옮김(세워 둔 스쿠터 때문에 기다리는 차는 제외)
       c.idle = c.v < .5 && !c.wait ? (c.idle || 0) + dt : 0;
       if (c.idle > 5 && Math.hypot(c.m.position.x - game.pos.x, c.m.position.z - game.pos.z) > 70 && respawnCar(c, true)) { c.idle = 0; c.yw = 0; return; }
-      const sw = (c.off || 0) * 5.2, tilt = pass && c.off < .95 ? .25 * c.dir : 0; // 비켜 갈 때 차로 가운데 쪽으로
-      if (c.vert) { c.m.position.set(c.line * S - c.dir * LANE(c.ln) + c.dir * sw, 0, c.s); c.m.rotation.y = (c.dir > 0 ? 0 : Math.PI) + (pass ? tilt * (1 - c.off) * 2 : 0); }
-      else { c.m.position.set(c.s, 0, c.line * S + c.dir * LANE(c.ln) - c.dir * sw); c.m.rotation.y = (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) + (pass ? tilt * (1 - c.off) * 2 : 0); }
+      const of = c.off || 0, sw = of * of * (3 - 2 * of) * 5.2, yo = c.yo || 0; // 비켜 갈 때 차로 가운데 쪽으로(부드러운 S자)
+      if (c.vert) { c.m.position.set(c.line * S - c.dir * LANE(c.ln) + c.dir * sw, 0, c.s); c.m.rotation.y = (c.dir > 0 ? 0 : Math.PI) + yo; }
+      else { c.m.position.set(c.s, 0, c.line * S + c.dir * LANE(c.ln) - c.dir * sw); c.m.rotation.y = (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) + yo; }
       c.m.rotation.order = 'YXZ'; c.m.rotation.x = c.panic && c.panic.t < 1.2 ? Math.sin(Math.min(1, c.panic.t / 1.2) * Math.PI) * .09 : brk && c.v > .5 ? .07 : 0; // 급정거 때 앞이 숙여짐
       const dx = game.pos.x - c.m.position.x, dz = game.pos.z - c.m.position.z;
       const lx = c.vert ? Math.abs(dx) : Math.abs(dz), lz = c.vert ? Math.abs(dz) : Math.abs(dx);
@@ -1562,14 +1567,14 @@ function tickFly(dt) {
   game.v = k < .75 ? Math.max(game.v, 18) : Math.max(game.v * Math.max(0, 1 - dt * 4), k >= 1 ? 6 : 0);
   if (k >= 1 && !landOk(game.pos.x, game.pos.z) && F.extra >= 3) { // 그래도 길이 없으면 가장 가까운 길로
     outer: for (let r = 2; r < 40; r += 2) for (let a = 0; a < 16; a++) { const x = game.pos.x + Math.cos(a / 16 * Math.PI * 2) * r, z = game.pos.z + Math.sin(a / 16 * Math.PI * 2) * r; if (landOk(x, z)) { game.pos.x = x; game.pos.z = z; break outer; } } }
-  if (k >= 1 && (landOk(game.pos.x, game.pos.z) || F.extra >= 3)) { game.fly = null; game.flyY = 0; game.pos.y = .3; game.boost.cd = (SCOOTERS.find(s => s.id === P.scoot) || {}).cd || 1; play('drop_002', .5); game.shake = .25; game.invul = Math.max(game.invul || 0, .6); }
+  if (k >= 1 && (landOk(game.pos.x, game.pos.z) || F.extra >= 3)) { game.fly = null; game.flyY = 0; game.pos.y = .3; play('drop_002', .5); game.shake = .25; game.invul = Math.max(game.invul || 0, .6); }
 }
 const boostOk = () => game.mode === 'play' && game.riding && !game.tut && !game.crash && (game.stageDef?.id || 0) >= 3;
 function renderBoost() {
   const b = $('#bBoost'), B = game.boost || { e: 100, on: false }, show = boostOk() && !game.phoneOpen;
   b.classList.toggle('hide', !show); if (!show) return;
   b.style.setProperty('--e', (B.e / 100).toFixed(3)); b.classList.toggle('on', !!B.on); b.classList.toggle('low', (B.e < 15 && !B.on) || game.fuel === 0);
-  b.classList.toggle('cool', (B.cd || 0) > 0); b.dataset.cd = B.cd > 0 ? Math.ceil(B.cd) : '';
+  b.classList.remove('cool'); b.dataset.cd = '';
 }
 function axis() {
   let x = 0, y = 0;
@@ -2003,7 +2008,7 @@ function riderActs(hero, u, dt) {
   // 팔 자세: 음식 들고 걷기 / 받기(가게 쪽으로 팔 뻗었다 당기기) / 건네기(손님 쪽으로 내밀기)
   const c = u.carry, G = game.give, take = A && A.k === 'take';
   let k = 0, reach = 0;
-  if (G) { G.t += dt; const e = G.t; k = e < .9 ? 1 : clamp(1 - (e - .9) / .25, 0, 1); reach = clamp(e / .4, 0, 1); }
+  if (G) { G.t += dt; const e = G.t; k = e < .25 ? 1 : clamp(1 - (e - .25) / .2, 0, 1); reach = clamp(e / .15, 0, 1); } // v9.25: 건네면 봉지는 바로 사라짐
   else if (take) { const e = A.t / A.d; k = 1; reach = e < .35 ? e / .35 : 1 - (e - .35) / .65; }
   else if (c.visible) k = 1;
   u.armK = lerp(u.armK || 0, k, Math.min(1, dt * 14));
@@ -2013,10 +2018,8 @@ function riderActs(hero, u, dt) {
   const pm = game.pump; u.pumpK = lerp(u.pumpK || 0, pm && pm.on ? 1 : 0, Math.min(1, dt * 8));
   if (pm && u.pumpK > .01) { const B = heroBones(hero); B.rh && B.ra && (B.ra.getWorldPosition(_v2), _v1.copy(pm.pt).sub(_v2).normalize(), aimBone(B.ra, B.rf, _v1, u.pumpK), aimBone(B.rf, B.rh, _v1, u.pumpK)); }
   if (G) {
-    const e = G.t, m = handsMid(hero, _v1);
-    if (m && e < .9) { c.visible = true; c.position.copy(m); const f = clamp((e - .3) / .6, 0, 1); if (G.door) { _v2.copy(G.door); rider.worldToLocal(_v2); c.position.lerp(_v2, Math.min(1, f * .6)); } c.position.y += Math.sin(Math.PI * f) * .3; c.scale.setScalar(1 - f * .9); c.rotation.set(0, 0, 0); }
-    else { c.visible = false; c.scale.setScalar(1); }
-    if (e > 1.2) game.give = null;
+    c.visible = false; c.scale.setScalar(1);
+    if (G.t > .5) game.give = null;
   } else if (c.visible) {
     c.scale.setScalar(1);
     const m = handsMid(hero, _v1); if (m) { c.position.copy(m); if (take) { const e = A.t / A.d; if (e < .35) c.position.z += (1 - e / .35) * .9; } }
@@ -2951,6 +2954,11 @@ function navTo(tgt, key, label, col, arrive, dt) {
 }
 
 /* ============ 업데이트 ============ */
+// v9.25 사용자 요청: 인도 안쪽 투명 벽 → 가게 모델은 실제 크기(바닥 부분)로만 막음
+function modelRect(b, cx, cz, w) {
+  b.updateMatrixWorld(true); const bx = new THREE.Box3().setFromObject(b), h = w / 2;
+  return { x0: Math.max(cx - h, bx.min.x + .2), x1: Math.min(cx + h, bx.max.x - .2), z0: Math.max(cz - h, bx.min.z + .2), z1: Math.min(cz + h, bx.max.z - .2) };
+}
 function collideRects(p, rects, r) {
   let hit = 0;
   hitN.set(0, 0, 0);
@@ -2976,7 +2984,7 @@ async function stageTip(kind) {
     setTimeout(() => { const i = $('#spSens'); if (i) i.oninput = () => { P.sens = i.value / 100; $('#spVal').textContent = i.value + '%'; save(); }; }, 30);
     await pr;
   } else {
-    await modal({ title: '부스트가 들어왔어요!', body: `<p style="margin:4px 0">달리는 중에 ${mob ? '<b>로켓 버튼</b>을 꾹' : '<b>Shift</b>를 꾹'} 누르면 잠깐 확 빨라져요.<br>게이지를 다 쓰면 조금 쉬었다가 다시 차요.<br><small>스피드가 필요한 곳에서 써 보세요!</small></p>`, ok: '써 볼게요!', cancel: null, icon: '<img src="art/ui/boost.png" alt="" style="width:64px">' });
+    await modal({ title: '부스트가 들어왔어요!', body: `<p style="margin:4px 0">달리는 중에 ${mob ? '<b>로켓 버튼</b>을 꾹' : '<b>Shift</b>를 꾹'} 누르면 잠깐 확 빨라져요.<br>게이지는 쓰는 동안 줄고, 안 쓰면 다시 차요.<br>좋은 스쿠터일수록 <b>더 천천히 줄고 더 빨라요.</b><br><small>스피드가 필요한 곳에서 써 보세요!</small></p>`, ok: '써 볼게요!', cancel: null, icon: '<img src="art/ui/boost.png" alt="" style="width:64px">' });
   }
   game.paused = false; last = performance.now();
 }
@@ -3046,13 +3054,36 @@ function accident(kind, why) {
     highlight('shield', '보호막이 막아 준 사고', .2); renderShield(); return;
   }
   if (game.run && game.run.free) { freeFine(kind, why); return; } // 외전: 실패 대신 벌금 내고 계속
+  // v9.25 사용자 요청: 1-2 첫 사고는 규칙 안내 + 이번만 보호막
+  if (game.run && game.run.id === 2 && !game.tut && !P.tipAcc2) {
+    P.tipAcc2 = true; save(); game.invul = 3.5; if (game.order) game.order.bumps++; shieldFx(); game.shake = .5; renderShield();
+    setTimeout(accTipShield, 700); return;
+  }
   game.accident = { t: 0, kind }; game.accAt = game.t; if (game.intro) { game.intro = null; } $('#hypeB').classList.remove('on'); game.slowmo = 1.1; game.phoneOpen = false; $('#phone').classList.remove('on'); document.body.classList.remove('phoneOn');
   if (game.order) game.order.bumps++;
+  // v9.25 사용자 요청: 1-2 두 번째 사고 또는 1-3 사고 → 시공간 붕괴 안내(처음 한 번, 없으면 1개 선물)
+  const tipRw = game.run && (game.run.id === 2 || game.run.id === 3) && !game.tut && !P.tipRw && snaps.length > 0;
+  if (tipRw) { ensureP(); P.tipRw = true; if (!(P.items.rewind > 0) && P.dia < 10) { P.items.rewind = 1; game.rwGift = true; } save(); }
   play('drop_002', 1); play('error_004', .9);
   const fl = $('#hurt'); if (fl) { fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on'); }
   const b = $('#accB'); b.innerHTML = `<b class="hype">앗! 교통사고가 났어요!</b><small>${esc(why)}</small>${rewindReady() ? rewindBtn("aRw") : ""}`; b.className = 'on'; if ($('#aRw')) $('#aRw').onclick = useRewind;
   setTimeout(() => charSay('hit'), 500);
-  const at = game.accAt; setTimeout(() => { if (!game.accident || game.accAt !== at) return; b.className = ''; window.stageFail && stageFail(why, true); }, rewindReady() ? 4200 : 2900); // 되감기를 쓸 수 있으면 조금 더 기다림
+  const at = game.accAt, arm = (ms) => setTimeout(() => { if (!game.accident || game.accAt !== at) return; b.className = ''; window.stageFail && stageFail(why, true); }, ms);
+  if (tipRw) setTimeout(() => accTipRewind(at, arm), 1100); else arm(rewindReady() ? 4200 : 2900); // 되감기를 쓸 수 있으면 조금 더 기다림
+}
+async function accTipShield() {
+  if (game.mode !== 'play') return; game.paused = true;
+  const sc = SCOOTERS.filter(x => x.shield || x.auto).map(x => x.name).slice(0, 3).join(' · ');
+  await modal({ title: '사고 조심!', body: `<p style="margin:4px 0">이제부터는 <b>사고가 나면 미션 실패</b>예요.<br>좋은 스쿠터를 사면 <b>보호막</b>이나 <b>자율주행 긴급 회피</b> 기능이 있어요.${sc ? `<br><small>(${esc(sc)})</small>` : ''}<br><br><b>이번만 보호막을 발동해 줄게요!</b></p>`, ok: '조심할게요!', cancel: null, icon: `<img src="${scootThumb('rx')}" alt="" style="width:72px">` });
+  game.paused = false; last = performance.now();
+}
+async function accTipRewind(at, arm) {
+  if (!game.accident || game.accAt !== at) return; game.paused = true;
+  const n = P.items.rewind || 0, gift = game.rwGift; game.rwGift = false;
+  const ok = await modal({ title: '시공간 붕괴', body: `<p style="margin:4px 0">사고가 나도 <b>시공간 붕괴</b>를 쓰면<br><b>4초 전으로 시간을 되돌려</b> 이어서 달릴 수 있어요.<br>${gift ? '<b>처음이니까 1개를 선물로 줄게요!</b><br>' : ''}<small>상점에서 다이아 10개로 살 수 있어요.</small></p>`, ok: n > 0 ? '지금 써 보기' : '다이아로 사서 쓰기', cancel: '안 쓸래요', icon: '<img src="art/ui/rewind.png" alt="" style="width:56px">' });
+  game.paused = false; last = performance.now();
+  if (!game.accident || game.accAt !== at) return;
+  if (ok) { await useRewind(); if (game.accident && game.accAt === at) arm(2500); } else arm(300);
 }
 // 보호막 발동 연출: 캐릭터를 감싼 하늘색 방울이 펑 터지고, 좌측 하단에서 스쿠터가 나와 말풍선, 성우 '보호막 발동!'
 let shieldMesh = null;
@@ -3144,19 +3175,17 @@ function update(dt) {
     const B = game.boost || (game.boost = { e: 100, on: false });
     if (!P.boostSeen && boostOk() && !locked) { P.boostSeen = true; save(); toast(matchMedia('(pointer:coarse)').matches ? '부스터 해금! 로켓 버튼을 꾹~' : '부스터 해금! Shift를 꾹~'); toastT = 4.5; }
     const noFuel = game.fuel === 0, bWant = !noFuel && boostOk() && !locked && (keys.ShiftLeft || keys.ShiftRight || boostHeld) && a.y >= 0 && !a.brake;
-    B.cd = Math.max(0, (B.cd || 0) - dt);
     if (sc.fly && !P.flyTip && boostOk() && !locked) { P.flyTip = true; save(); toast(matchMedia('(pointer:coarse)').matches ? '스카이 윙: 로켓 버튼을 빠르게 두 번 누르면 하늘을 날아요!' : '스카이 윙: Shift를 빠르게 두 번 누르면 하늘을 날아요!'); toastT = 4.5; }
     if (game.flyReq && game.t - game.flyReq > .5) game.flyReq = 0;
     if (sc.fly && game.flyReq && !noFuel && boostOk() && !locked && !game.fly && B.e > 15 && Math.abs(game.v) > 6) { game.flyReq = 0; startFly(sc); if (game.fly) B.e = Math.max(0, B.e - 25); }
-    const bOn = !game.fly && bWant && (B.on || !B.cd) && B.e > (B.on ? 0 : 15);
-    if (B.on && !bOn) B.cd = sc.cd || 0; // 부스터가 끝나면 쿨타임
+    const bOn = !game.fly && bWant && B.e > (B.on ? 0 : 15);
     if (bOn && !B.on) { play('maximize_006', .9); B.fx = .6; emote('excited', 1.5); highlight('boost', '부스터로 도심 질주!', .7); }
-    B.on = bOn; B.e = clamp(B.e + (bOn ? -34 : 11) * dt, 0, 100);
+    B.on = bOn; B.e = clamp(B.e + (bOn ? -(sc.bd || 34) : 11) * dt, 0, 100);
     game.padT = Math.max(0, (game.padT || 0) - dt);
     const onEx = city.express && Math.abs(game.pos.x - N * S) < R / 2 + .5;
     if (city.pads && !game.fly) for (const pd of city.pads) if (Math.abs(game.pos.x - pd.x) < 3.4 && Math.abs(game.pos.z - pd.z) < 2.6 && game.padT < .6) { game.padT = 1.6; play('maximize_006', .8); if (B) B.fx = .6; highlight('pad', '질주 부스터!', .5); game.shake = Math.max(game.shake || 0, .15); if (game.run) game.run.pads = (game.run.pads || 0) + 1; }
     const pOn = game.padT > 0 && !noFuel;
-    const top = noFuel ? 20 / 3 : sc.top * (onEx ? 1 : 1 - .3 * cong) * (bOn ? 1.5 : pOn ? 1.45 : 1), // 연료 0: 부스터 불가 + 최고 20km/h
+    const top = noFuel ? 20 / 3 : sc.top * (onEx ? 1 : 1 - .3 * cong) * (bOn ? (sc.bm || 1.5) : pOn ? 1.45 : 1), // 연료 0: 부스터 불가 + 최고 20km/h
       thr = locked ? 0 : bOn ? 1 : pOn ? Math.max(.6, a.y) : a.y, steer = locked ? 0 : a.x;
     game.brkStill = a.brake && !locked && isCoarse && game.v <= .3 ? (game.brkStill || 0) + dt : 0;
     if (game.brkStill > .6) game.v = Math.max(-5, game.v - 7 * dt); // v9.12 모바일: 멈춘 뒤 브레이크를 계속 누르면 후진
@@ -3730,11 +3759,11 @@ function say(text, kind, anchor, dur = 2.8) {
 function placeSay() {
   const el = sayBox.el; if (!el || !sayBox.anchor) return;
   const p = sayBox.anchor(); if (!p) { el.style.opacity = 0; return; }
-  el.style.opacity = ''; el.style.left = clamp(p.x, 110, innerWidth - 110) + 'px'; el.style.top = Math.max(70, p.y) + 'px';
+  el.style.opacity = ''; el.style.left = clamp(p.x, 110, innerWidth - 110) + 'px'; el.style.top = Math.max(70, p.y, p.top != null && game.mode !== 'play' ? p.top + el.offsetHeight + 22 : 0) + 'px';
 }
 function tickSay(dt) { if (!sayBox.el || sayBox.t <= 0) return; sayBox.t -= dt; placeSay(); if (sayBox.t <= 0) sayBox.el.className = ''; }
 const _hp = new THREE.Vector3();
-function anchorOf(obj, cam3, canvas, up) { return () => { if (!obj || !obj.parent) return null; obj.getWorldPosition(_hp); _hp.y += up; _hp.project(cam3); if (_hp.z > 1) return null; const r = canvas.getBoundingClientRect(); return { x: r.left + (_hp.x + 1) / 2 * r.width, y: r.top + (1 - _hp.y) / 2 * r.height }; }; }
+function anchorOf(obj, cam3, canvas, up) { return () => { if (!obj || !obj.parent) return null; obj.getWorldPosition(_hp); _hp.y += up; _hp.project(cam3); if (_hp.z > 1) return null; const r = canvas.getBoundingClientRect(); return { x: r.left + (_hp.x + 1) / 2 * r.width, y: r.top + (1 - _hp.y) / 2 * r.height, top: r.top }; }; }
 // 캐릭터 대사 + 목소리 + (있으면) 동작
 function lineOf(c, kind) { const l = c.lines[kind]; if (Array.isArray(l)) { const i = Math.floor(Math.random() * l.length); return { t: l[i], v: kind + (i + 1) }; } return { t: l, v: kind }; }
 function charSay(kind, opt = {}) {
@@ -4374,7 +4403,7 @@ function renderGInfo() {
   const ts = totalStars(), box = $('#gInfo'); let h = '', act = null;
   if (gSel.kind === 'scoot') {
     const x = SCOOTERS.find(s => s.id === gSel.id), own = P.owned.includes(x.id);
-    h = `<b>${esc(x.name)}</b><div class="stats">${statBar('최고속도', Math.min(100, x.top / 39 * 100))}${statBar('가속', Math.min(100, x.acc / 25 * 100))}${statBar('코너링', Math.min(100, x.handle / 3.2 * 100))}</div><p class="cdP">부스터 쿨타임 ${x.cd}초 · ${RENT_GAMES}게임마다 보험 ${goldTagT(upkeepOf(x.id)[0])}·정비 ${goldTagT(upkeepOf(x.id)[1])}</p>${x.shield ? `<p class="shieldP">보호막: 스테이지마다 사고 ${x.shield}번 무효</p>` : ''}${x.fly ? '<p class="shieldP">부스터로 하늘을 날아 건너뛰고 안전하게 착지!</p>' : ''}${x.auto ? `<p class="shieldP">자율주행: 부딪힐 것 같으면 ${Math.round(x.auto * 100)}% 확률로 긴급제동·회피</p>` : ''}`;
+    h = `<b>${esc(x.name)}</b><div class="stats">${statBar('최고속도', Math.min(100, x.top / 39 * 100))}${statBar('가속', Math.min(100, x.acc / 25 * 100))}${statBar('코너링', Math.min(100, x.handle / 3.2 * 100))}</div><p class="cdP">부스터 ×${x.bm} · 게이지 ${(100 / x.bd).toFixed(1)}초 · ${RENT_GAMES}게임마다 보험 ${goldTagT(upkeepOf(x.id)[0])}·정비 ${goldTagT(upkeepOf(x.id)[1])}</p>${x.shield ? `<p class="shieldP">보호막: 스테이지마다 사고 ${x.shield}번 무효</p>` : ''}${x.fly ? '<p class="shieldP">부스터로 하늘을 날아 건너뛰고 안전하게 착지!</p>' : ''}${x.auto ? `<p class="shieldP">자율주행: 부딪힐 것 같으면 ${Math.round(x.auto * 100)}% 확률로 긴급제동·회피</p>` : ''}`;
     act = own ? (x.id === P.scoot ? ['타는 중', 'ghost', null] : ['이 스쿠터 타기', 'blue', () => { P.scoot = x.id; save(); play('confirmation_002', .6); renderGarage(); }])
       : x.dia ? [`다이아 ${x.dia}개로 구매`, 'red', async b => {
         if ((P.dia || 0) < x.dia) { play('error_004'); await modal({ title: '다이아가 모자라요', body: `다이아 ${x.dia - (P.dia || 0)}개가 더 필요해요.<br>스테이지를 깨면 다이아를 받아요!`, ok: '알겠어요', cancel: '' }); return; }
@@ -4822,7 +4851,14 @@ function renderTitle3D(now, dt) {
     if (r.d >= r.tot) t3Route(r); if (r.d < 0) { r.d += r.sp * dt; r.g.position.y = -50; continue; }
     const p0 = t3At(r, r.d), ahead = t3At(r, r.d + 6), dx = ahead.x - p0.x, dz = ahead.z - p0.z;
     const th = Math.atan2(dx, dz); let dh = th - r.head; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-    const turn = Math.abs(dh); r.d += r.sp * (1 - Math.min(.45, turn * .6)) * dt;
+    // v9.25: 앞에 차·사람·다른 라이더가 있으면 멈춤(서로 겹치지 않게)
+    const fx = Math.sin(r.head), fz = Math.cos(r.head); let blk = false;
+    for (const o of cars) { if (!o.m.visible) continue; const ox = o.m.position.x - p0.x, oz = o.m.position.z - p0.z; if (Math.abs(ox) > 12 || Math.abs(oz) > 12) continue;
+      const f = ox * fx + oz * fz, l = Math.abs(ox * fz - oz * fx); if (f > -1 && f < 8.5 && l < 3.2) { blk = true; break; } }
+    if (!blk) for (const o of peds) { if (!o.m.visible) continue; const ox = o.m.position.x - p0.x, oz = o.m.position.z - p0.z; const f = ox * fx + oz * fz, l = Math.abs(ox * fz - oz * fx); if (f > 0 && f < 5 && l < 1.6) { blk = true; break; } }
+    if (!blk) for (const o of T3.riders) { if (o === r || o.d < 0) continue; const ox = o.g.position.x - p0.x, oz = o.g.position.z - p0.z; const f = ox * fx + oz * fz, l = Math.abs(ox * fz - oz * fx); if (f > 0 && f < 5.5 && l < 1.8 && !(o.wait && o.k > r.k)) { blk = true; break; } }
+    r.wait = blk; r.v = lerp(r.v ?? r.sp, blk ? 0 : r.sp, Math.min(1, dt * (blk ? 7 : 2.5)));
+    const turn = Math.abs(dh); r.d += r.v * (1 - Math.min(.45, turn * .6)) * dt;
     r.head += dh * Math.min(1, dt * 5); r.lean = lerp(r.lean, clamp(-dh * .8, -.3, .3), Math.min(1, dt * 4));
     r.g.position.set(p0.x, .3, p0.z); r.g.rotation.set(0, r.head, 0); r.g.rotateZ(r.lean);
     if (r.h) r.h.userData.mixer.update(dt);
