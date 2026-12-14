@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="art/icon192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="배달의 잇츠">
-<title>식기 전에 배달하라! 배달의 잇츠 타이쿤</title>
+<title>배달의 잇츠</title>
 <meta name="claude:search" content="브라우저에서 돌아가는 저용량 3D 배달 타이쿤 게임. 얼굴·헤어·헬멧·옷을 꾸민 라이더로 스쿠터를 타고, 휴대폰 앱으로 주문을 잡아 음식점에서 픽업해 고객에게 배달한다. 턴바이턴 내비, 마우스 시점 조작, 시간대별 교통체증, 음식 온도와 안전 운전 평가, 등급 세레머니가 있다. 로우폴리 도시와 모바일 터치 조작을 지원한다.">
 <style>
 /* VOICE: 동네 배달 오락실 게임. 짧고 다정한 말투
@@ -431,7 +431,17 @@ body.trOn #say,body.trOn #emote,body.trOn #catBub{visibility:hidden!important}
 #title .logo small{color:#fff3a6!important;font-weight:700}
 @keyframes logoIn{from{transform:scale(.3) rotate(-12deg);opacity:0}}
 @media (max-width:760px),(orientation:portrait){#title p{display:none}body.booted #title #loading:not(.fail){display:none}#title .row{margin-top:auto}#title .logo b{font-size:40px!important}}
-#title .tlogo{width:min(520px,92vw);height:auto;display:block;margin:0 auto;filter:drop-shadow(0 10px 16px #0005);animation:logoIn .8s cubic-bezier(.2,1.6,.4,1) both,logoFloat 3.2s 1s ease-in-out infinite}
+#title .tlogo{position:relative;width:min(500px,88vw);aspect-ratio:1000/606;height:auto;display:block;margin:0 auto;filter:drop-shadow(0 12px 18px #0006);animation:logoFloat 3.4s 1.6s ease-in-out infinite}
+/* v9.24 사용자 로고(레이어 4장): 판 → 배달의 → 잇츠 → 핀 순서로 빠르게 커지며 자리 잡음 */
+#title .tlogo img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
+#title .tlogo .lb{animation:lgBoard .55s cubic-bezier(.2,1.5,.4,1) both}
+#title .tlogo .l1{animation:lgSlam .5s .28s cubic-bezier(.25,1.6,.45,1) both}
+#title .tlogo .l2{animation:lgSlam .5s .46s cubic-bezier(.25,1.6,.45,1) both}
+#title .tlogo .lp{transform-origin:12% 52%;animation:lgPin .6s .72s cubic-bezier(.3,1.8,.5,1) both}
+@keyframes lgBoard{from{transform:scale(.2);opacity:0}60%{opacity:1}}
+@keyframes lgSlam{from{transform:scale(2.4);opacity:0}45%{opacity:1}}
+@keyframes lgPin{from{transform:translateY(-60%) scale(.4);opacity:0}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){#title .tlogo,#title .tlogo img{animation:none!important}}
 @keyframes logoFloat{50%{transform:translateY(-8px) rotate(-1deg)}}
 #bNew{font-size:34px;min-height:74px;padding:0 54px;border-radius:999px;color:#7a3b00;background:linear-gradient(#ffe680,#ffc21a 55%,#ff9f1a);box-shadow:0 7px 0 #c46a00,0 14px 28px #0006,inset 0 3px 0 #fff8;border:4px solid #fff;text-shadow:0 2px 0 #fff8;animation:playPulse 1.6s ease-in-out infinite}
 @keyframes playPulse{50%{transform:scale(1.05)}}
@@ -551,6 +561,7 @@ body.rewinding #rwfx{opacity:1;background:repeating-linear-gradient(0deg,#0000 0
 @media (max-width:600px){#ending .safe{font-size:13vw;text-shadow:0 4px 0 #ff4a2a,0 10px 24px #000a}#ending .hd h2{font-size:8vw;text-shadow:0 3px 0 #ff4a2a}#ending .nx .card b{font-size:26px;white-space:nowrap}#ending .fin p{font-size:13px;padding:0 16px}}
 #pauseM{position:fixed;inset:0;z-index:40;background:#0b1024a8;display:grid;place-items:center;backdrop-filter:blur(3px)}
 #pauseM.hide{display:none}
+body.paused #inside{visibility:hidden}
 #pauseM .pc{position:relative;width:min(420px,94vw);min-height:min(380px,88vw);background:url(art/ui/kit/panel.png) center/100% 100% no-repeat;padding:clamp(64px,18vw,86px) 9% 9%;display:grid;gap:9px;align-content:start;filter:drop-shadow(0 14px 26px #0008)}
 #pauseM:not(.hide) .pc{animation:pmIn .5s cubic-bezier(.2,1.7,.45,1) both}#pauseM:not(.hide){animation:fadeIn .2s both}
 @keyframes pmIn{0%{transform:scale(.3) rotate(-8deg);opacity:0}60%{transform:scale(1.06) rotate(2deg);opacity:1}80%{transform:scale(.97) rotate(-1deg)}100%{transform:none}}
@@ -684,7 +695,8 @@ body.inRoom #prompt,body.inRoom #say,body.inRoom #fuel,body.inRoom #speed,body.i
 @media (max-width:700px){#fatBox{left:auto;right:12px;top:128px;bottom:auto;min-width:0;width:200px;padding:6px 10px}#fatBox .h span{white-space:nowrap}#fatBox .h b{font-size:12px;white-space:nowrap}#adFat{font-size:12px}#homeAct{bottom:236px}}
 
 /* 메인 화면 2D: Gemini 배경 + 라이더 6명 컷아웃 애니메이션 */
-#title .t2d{position:absolute;inset:0;overflow:hidden;z-index:-1;background:#9fd8ff}
+#title .t2d{position:absolute;inset:0;overflow:hidden;z-index:-1;background:#9fd8ff;transition:opacity .8s}
+body.title3d #title .t2d{opacity:0;pointer-events:none}body.title3d #title .row{margin-bottom:6vh}
 #title .tbg{position:absolute;inset:-3%;background:url(art/title/bg.webp) center 30%/cover no-repeat;animation:tbgPan 26s ease-in-out infinite alternate}
 @keyframes tbgPan{from{transform:scale(1.02) translateX(-1%)}to{transform:scale(1.08) translateX(1%)}}
 #title .tcloud{position:absolute;top:6%;width:22vw;height:8vw;background:radial-gradient(closest-side,#fffe,#fff0);border-radius:50%;filter:blur(2px);opacity:.75;animation:tcl 40s linear infinite}
@@ -699,7 +711,7 @@ body.inRoom #prompt,body.inRoom #say,body.inRoom #fuel,body.inRoom #speed,body.i
 @keyframes tin{from{opacity:0;translate:0 40%}to{opacity:1;translate:0 0}}
 #title .tspark{position:absolute;inset:0;background-image:radial-gradient(2px 2px at 20% 30%,#fff,#0000),radial-gradient(2px 2px at 70% 20%,#fff,#0000),radial-gradient(3px 3px at 85% 45%,#fff9,#0000),radial-gradient(2px 2px at 35% 12%,#fff,#0000);animation:tsp 3s ease-in-out infinite alternate;pointer-events:none}
 @keyframes tsp{from{opacity:.2}to{opacity:.9}}
-#title:has(.t2d) p{display:none}#title .row{margin-bottom:calc(min(31vh,26vw) + 11vh)}
+#title:has(.t2d) p{display:none}#title .row{margin-bottom:8vh}
 @media (orientation:portrait){#title .row{margin-bottom:0}#title .tcrew{flex-wrap:nowrap;width:98vw;gap:0;bottom:21vh}#title .tcrew img{height:min(22vh,29vw);margin:0 -1.2vw}#title .tcrew img:first-child,#title .tcrew img:last-child{height:min(27vh,35vw)}#title .tbg{background-position:center 20%}}
 
 /* 서비스 음식: 금색 비네트 + 빛줄기 팝업 */
@@ -1011,9 +1023,9 @@ body.shieldFx #view::after{content:'';position:fixed;inset:0;pointer-events:none
 <canvas id="view"></canvas>
 
 <section id="title">
-  <div class="t2d" aria-hidden="true"><div class="tbg"></div><div class="tcloud c1"></div><div class="tcloud c2"></div><div class="tcrew"><img src="art/title/sol.webp" alt="" style="--i:0"><img src="art/title/jun.webp" alt="" style="--i:1"><img src="art/title/hana.webp" alt="" style="--i:2"><img src="art/title/yuri.webp" alt="" style="--i:3"></div><div class="tspark"></div></div>
+  <div class="t2d" aria-hidden="true"><div class="tbg"></div><div class="tcloud c1"></div><div class="tcloud c2"></div><div class="tspark"></div></div>
   <div>
-    <img class="tlogo" src="art/logo.webp" alt="식기 전에 배달하라! 배달의 잇츠 타이쿤">
+    <div class="tlogo" role="img" aria-label="배달의 잇츠"><img class="lb" src="art/logo/board.webp" alt=""><img class="lp" src="art/logo/pin.webp" alt=""><img class="l1" src="art/logo/t1.webp" alt=""><img class="l2" src="art/logo/t2.webp" alt=""></div>
     <p>신호등 없는 무법 도시! 차를 피해 식기 전에 배달하고, 스테이지마다 별을 모아 귀여운 라이더와 스쿠터 도색을 해금하세요.</p>
     <div class="row"><button class="gbtn en" id="bNew">PLAY ▶</button></div>
     <div id="loading">불러오는 중…</div>
@@ -1135,6 +1147,6 @@ if(ios&&/Safari/i.test(ua)&&!/CriOS|FxiOS|EdgiOS/i.test(ua)){try{if(localStorage
 (function(){var f=false;try{f=window.top!==window.self}catch(e){f=true}
 if(!f&&'serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(r){r.update&&r.update();}).catch(function(){});fetch('index.html',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/game\.js\?v=([0-9.]+)/),cur=(document.querySelector('script[src*="game.js?v="]')||{}).src||'';if(m&&!cur.endsWith('v='+m[1])&&!sessionStorage.getItem('eats_rl')){sessionStorage.setItem('eats_rl','1');location.reload();}}).catch(function(){})});})();
 </script>
-<script type="module" src="game.js?v=9.21"></script>
+<script type="module" src="game.js?v=9.24"></script>
 </body>
 </html>
