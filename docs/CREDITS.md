@@ -11,6 +11,8 @@
 | 효과음 | 클릭·확인 등 UI 효과음 | Kenney (CC0) |
 | 로비 음악 | "Apple Cider" — Zane Little Music | CC0 (OpenGameArt) |
 | 게임 음악 | "Funky Sidewalk Antics" — Eric Matyas, www.soundimage.org | CC-BY 3.0, 출처 표기 필수 |
+| 강원 로비 음악 | "Hush Hamlet" — Zane Little Music | CC0 (OpenGameArt) |
+| 강원 게임 음악 | "Happy Ukulele Island Surfing Theme" — Tarush Singhal | CC0 (OpenGameArt) |
 | 성공·실패 징글 | "Cozy Puzzle Jingle & Result" — MintoDog | CC0 (OpenGameArt) |
 | 영문 폰트 | Climate Crisis | SIL OFL 1.1 (`fonts/OFL-ClimateCrisis.txt`) |
 | 한글 폰트 | HS황공굴림(본문), 떡상체(강조 문구) | 각 배포처 라이선스 |
@@ -22,3 +24,4 @@
 - **Tripo 모델**: Tripo는 요금제에 따라 생성 모델의 이용 조건이 다릅니다. 본인 계정 요금제의 조건을 확인하세요. (참고: https://www.tripo3d.ai/help/privacy-policy/how-to-use-tripo-models-commercially )
 - **CC-BY 음악**: 게임 음악은 출처 표기가 조건입니다. 게임 타이틀 화면 하단과 이 파일에 표기되어 있습니다.
 - 실제 편의점 브랜드명·로고는 쓰지 않았습니다.
+| 새 캐릭터 3D(솔·유리 / 준 / 하나) | nexustide400 / jlee727 / giryu — Tripo 커뮤니티 갤러리 리깅 모델 | Tripo Studio 내보내기 |

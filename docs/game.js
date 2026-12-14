@@ -55,12 +55,21 @@ const CITIES = [
   { id: 'seoul', name: '서울', traffic: 1.0, h: [14, 62], pal: [0x9fb3c8, 0xc8d3de, 0x7d8ea3, 0xe2e6ea, 0x6f7f96, 0xb7c4d1], ground: 0x3b3f4a, side: 0xc9ccd3, note: '통계 근거가 있는 기준 도시' },
   { id: 'suwon', name: '수원', traffic: 0.85, h: [10, 40], pal: [0xd8b98f, 0xe9dcc4, 0xb98f6a, 0xc9c1b4, 0xa7b59a, 0xe0cfa8], ground: 0x3d3e45, side: 0xd2c9b7, note: '교통 계수는 게임용 가정값' },
   { id: 'cheongju', name: '청주', traffic: 0.6, h: [7, 26], pal: [0xb7d3b0, 0xe4e9d8, 0x95b38d, 0xdad3c0, 0xc7d6e0, 0xa9c4a2], ground: 0x3e4247, side: 0xcdd2c2, note: '교통 계수는 게임용 가정값' },
+  { id: 'gangwon', name: '강원', gw: true, traffic: 0.45, h: [6, 20], pal: [0xf3d9b1, 0xfbeedd, 0xc9e4de, 0xe8d5c4, 0xb8d8c8, 0xf6c9a8], ground: 0x3d4148, side: 0xe3d7bf, note: 'CH.2 미리보기: 바다·산·시장, 해안 질주 코스' },
   { id: 'gwangju', name: '광주', traffic: 0.7, h: [8, 34], pal: [0xf0b9a0, 0xf3e2d3, 0xd99a7e, 0xc9d0dc, 0xe6c7a7, 0xbfa8c9], ground: 0x3d3d46, side: 0xd8ccc3, note: '교통 계수는 게임용 가정값' },
 ];
 const RESTS = [
   ['바삭꿀닭', '#ffb020'], ['치즈구름 피자', '#e53935'], ['말랑떡볶이', '#ff4d6d'], ['용용반점', '#d4a017'],
   ['쫀득족발', '#8d5524'], ['빵빵버거', '#6d4c41'], ['스시별', '#1e88e5'], ['뜨끈 뚝배기', '#43a047'],
 ];
+// CH.2 강원 가게(사용자 시안 기반): 이름, 색, 가게 안 그림(기존 8종 중 가까운 것), 간판 그림 art/sign/gw_*.webp(Gemini)
+const GW_RESTS = [
+  ['바삭 닭강정', '#ff8a1f', 'chicken', 'gw_chicken'], ['감자밭 피자', '#e53935', 'pizza', 'gw_pizza'], ['오징어순대', '#ff6f91', 'tteok', 'gw_squid'], ['홍게 짬뽕', '#f2b705', 'chinese', 'gw_crab'],
+  ['메밀 막국수', '#8d5524', 'jokbal', 'gw_noodle'], ['파도 버거', '#1fb5a8', 'burger', 'gw_burger'], ['동해 물회', '#1e88e5', 'sushi', 'gw_mulhoe'], ['초당 순두부', '#43a047', 'gukbap', 'gw_tofu'],
+];
+const SIGN_OF = Object.fromEntries(GW_RESTS.map(r => [r[0], r[3]]));
+const SIGN_AR = Object.fromEntries(GW_RESTS.map(r => [r[3], 1.79]));
+const RUSH_FEE = 1.4; // 질주 콜 배달료 배수
 const DAYS = ['월', '화', '수', '목', '금', '토', '일'];
 // 시간대별 혼잡도(0~1). 근거: 서울시 2024 차량통행속도(평일 출근 07~09시 22.8km/h, 퇴근 18~20시 19.9km/h로 가장 느림, 금요일 최저 21.7km/h)
 const WEEKDAY = [.08, .05, .04, .04, .06, .15, .4, .8, .85, .55, .45, .45, .5, .45, .45, .5, .62, .82, .97, .92, .65, .45, .3, .15];
@@ -107,17 +116,24 @@ function tone(freq, t, dur, type, vol) {
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
 }
 // 배경음악: 로비 Apple Cider(Zane Little, CC0), 게임 Funky Sidewalk Antics(Eric Matyas, CC-BY 3.0)
-const BGM = { lobby: { f: 'audio/bgm_lobby.mp3', v: .7 }, game: { f: 'audio/bgm_game.mp3', v: .6 } };
+const BGM = { lobby: { f: 'audio/bgm_lobby.mp3', v: .7 }, game: { f: 'audio/bgm_game.mp3', v: .6 }, lobby2: { f: 'audio/bgm_lobby2.mp3', v: .7, fb: 'lobby' }, game2: { f: 'audio/bgm_gw.mp3', v: .6, fb: 'game' } };
+// v9.16 챕터2(강원)에 들어서면 로비가 시골 테마(색·음악)로. 설정 '로비 테마'에서 자동/도시/시골 선택(P.theme)
+const ch2Reached = () => !!(typeof P !== 'undefined' && P && (P.gwIntro || STAGES.every(s => (P.stars || {})[s.id] > 0)));
+const lobbyStyle = () => { const v = (typeof P !== 'undefined' && P && P.theme) || 'auto'; return v === 'auto' ? (ch2Reached() ? 'country' : 'city') : v; };
+function applyTheme() { document.body.classList.toggle('country', lobbyStyle() === 'country'); }
 let bgmBus = null, bgmCur = null, bgmWant = null; const bgmBuf = {};
 function startBgm() { bgmVol = ac.createGain(); bgmVol.gain.value = VOL.bgm; bgmVol.connect(ac.destination); bgmBus = ac.createGain(); bgmBus.gain.value = 1; bgmBus.connect(bgmVol); if (bgmWant) bgm(bgmWant, true); }
+const bgmBad = new Set();
 async function bgm(name, force) {
+  if (name === 'lobby' && lobbyStyle() === 'country') name = 'lobby2'; applyTheme();
+  if (name && bgmBad.has(name)) name = BGM[name].fb;
   bgmWant = name; if (!ac || !bgmBus) return;
   if (!force && bgmCur && bgmCur.name === name && soundOn) return;
   const t = ac.currentTime;
   if (bgmCur) { const o = bgmCur; o.g.gain.cancelScheduledValues(t); o.g.gain.setValueAtTime(o.g.gain.value, t); o.g.gain.linearRampToValueAtTime(0, t + .5); setTimeout(() => { try { o.s.stop(); } catch (e) {} }, 700); bgmCur = null; }
   if (!name || !soundOn) return;
   if (!bgmBuf[name]) bgmBuf[name] = fetch(BGM[name].f).then(r => r.arrayBuffer()).then(b => ac.decodeAudioData(b)).catch(() => null);
-  const buf = await bgmBuf[name]; if (!buf || bgmWant !== name || bgmCur) return;
+  const buf = await bgmBuf[name]; if (!buf && BGM[name].fb) { bgmBad.add(name); if (bgmWant === name) return bgm(BGM[name].fb, true); return; } if (!buf || bgmWant !== name || bgmCur) return;
   const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = true;
   g.gain.setValueAtTime(0, ac.currentTime); g.gain.linearRampToValueAtTime(BGM[name].v, ac.currentTime + .8);
   s.connect(g); g.connect(bgmBus); s.start(); bgmCur = { name, s, g };
@@ -173,7 +189,14 @@ function canvasTex(w, h, draw) {
 function textTex(text, bg, fg = '#fff', w = 512, h = 128, size = 60) {
   return canvasTex(w, h, (g) => {
     g.fillStyle = bg; g.beginPath(); g.roundRect(4, 4, w - 8, h - 8, 28); g.fill();
-    g.fillStyle = fg; g.font = `${size}px ${DISP}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 3);
+    g.fillStyle = fg; g.font = `${size}px ${DISP}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const max = w - 44; // v9.16: 판보다 긴 글씨는 두 줄(띄어쓰기 기준) 또는 작게
+    if (g.measureText(text).width <= max) { g.fillText(text, w / 2, h / 2 + 3); return; }
+    const sp = [...text.matchAll(/ /g)].map(m => m.index);
+    if (sp.length) { const mid = text.length / 2, k = sp.reduce((a, b) => Math.abs(b - mid) < Math.abs(a - mid) ? b : a), L = [text.slice(0, k), text.slice(k + 1)];
+      let fs = Math.floor(size * .62); g.font = `${fs}px ${DISP}`; const mw = Math.max(...L.map(t => g.measureText(t).width)); if (mw > max) { fs = Math.floor(fs * max / mw); g.font = `${fs}px ${DISP}`; }
+      g.fillText(L[0], w / 2, h / 2 - fs * .52 + 3); g.fillText(L[1], w / 2, h / 2 + fs * .52 + 3); return; }
+    g.font = `${Math.floor(size * max / g.measureText(text).width)}px ${DISP}`; g.fillText(text, w / 2, h / 2 + 3);
   });
 }
 const winTex = canvasTex(128, 256, (g, w, h) => {
@@ -277,6 +300,23 @@ function faceTexture(L) {
 
 /* ============ 라이더 모델 ============ */
 function sphereDir(phi, theta, r) { return new THREE.Vector3(-Math.cos(phi) * Math.sin(theta) * r, Math.cos(theta) * r, Math.sin(phi) * Math.sin(theta) * r); }
+// v9.19 음식은 상자 대신 한 손에 드는 반투명 비닐봉지(사용자 사진 참고). 원점 = 손잡이 쥔 곳, 봉지는 아래로 매달림
+function makeFoodBag() {
+  const g = new THREE.Group();
+  const film = new THREE.MeshLambertMaterial({ color: 0xf6f8fa, emissive: 0xffffff, emissiveIntensity: .15, transparent: true, opacity: .6, side: THREE.DoubleSide });
+  const bg = new THREE.BoxGeometry(.46, .4, .26, 3, 3, 2), pa = bg.attributes.position;
+  for (let i = 0; i < pa.count; i++) { const y = pa.getY(i), t = (y + .2) / .4; pa.setX(i, pa.getX(i) * (1 - .1 * t) + Math.sin(i * 1.7) * .006); pa.setZ(i, pa.getZ(i) * (1 - .35 * t)); }
+  bg.computeVertexNormals();
+  const body = new THREE.Mesh(bg, film); body.position.y = -.44; body.renderOrder = 2;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(.38, .14, .2), lam('#2a2a2e')); box.position.y = -.55;
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(.39, .03, .21), lam('#55575c')); lid.position.y = -.465;
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(.26, .13), new THREE.MeshBasicMaterial({ map: textTex('잇츠', 'rgba(0,0,0,0)', '#ff5a36', 256, 128, 70), transparent: true, depthWrite: false }));
+  tag.position.set(0, -.36, .132); tag.renderOrder = 3;
+  g.add(box, lid, body, tag);
+  for (const z of [.05, -.05]) for (const sx of [1, -1]) { // 손잡이 두 가닥이 손에서 모임
+    const st = new THREE.Mesh(new THREE.BoxGeometry(.035, .27, .012), film); st.position.set(sx * .085, -.12, z); st.rotation.z = sx * .62; g.add(st); }
+  g.userData.bag = true; return g;
+}
 function makeRider(L, opts = {}) {
   const g = new THREE.Group();
   const skin = lam(SKIN[L.skin]), jk = lam(CLOTH[L.jacket]), pn = lam(PANTS[L.pants]), hc = lam(HAIRC[L.hairC]), hm = lam(HELMC[L.helmC]);
@@ -343,7 +383,7 @@ function makeRider(L, opts = {}) {
   const bag = new THREE.Mesh(new THREE.BoxGeometry(.78, .72, .44), bagM); bag.position.set(0, 1.05, -.48);
   const bagTop = new THREE.Mesh(new THREE.BoxGeometry(.82, .08, .48), white); bagTop.position.set(0, 1.42, -.48);
   const bagLogo = new THREE.Mesh(new THREE.PlaneGeometry(.6, .3), new THREE.MeshBasicMaterial({ map: textTex('잇츠', '#ffffff', HELMC[L.bag] === '#ffffff' ? '#ff5a36' : HELMC[L.bag], 256, 128, 72) })); bagLogo.position.set(0, 1.05, -.705); bagLogo.rotation.y = Math.PI;
-  const carry = new THREE.Mesh(new THREE.BoxGeometry(.6, .38, .45), lam('#ffd23f')); carry.position.set(0, .95, .5); carry.visible = false;
+  const carry = makeFoodBag(); carry.position.set(-.35, .95, .1); carry.visible = false;
   g.add(legL, legR, body, band, zip, tag, armL, armR, head, bag, bagTop, bagLogo, carry);
   if (!opts.noShadow) g.add(blob(1.4));
   g.userData = { legL, legR, armL, armR, carry, body, head };
@@ -537,7 +577,8 @@ function makeCar(k) {
 }
 
 /* ============ 도시 ============ */
-const S = 60, R = 14, N = 7, B = S - R;
+const S = 66, R = 20, B = S - R; let N = 7; // v9.18: 편도 2차로(도로 폭 14→20), 블록 크기 B는 46 그대로
+const LANE = ln => ln ? 7.2 : 2.6; // 차로 중심: 1차로(안쪽) 2.6, 2차로(바깥) 7.2 // v9.15: 강원은 11×11(더 넓게)
 const city = { group: null, blocks: [], builds: [], lots: [], rests: [], center: null, winMats: [], crossings: [] };
 // 인도 장애물(소화전·우체통): 스쿠터로 인도를 계속 달리지 못하게. 의뢰 장소(모든 집·가게·센터·주유소) 문 앞은 비움
 const OBST_KINDS = ['hydrant', 'postbox'];
@@ -545,7 +586,7 @@ function placeObstacles(g, treePts) {
   city.obst = [];
   const doors = city.lots.map(l => l.door).concat(city.gas ? [city.gas.door] : []);
   const free = (x, z) => doors.every(d => Math.hypot(d.x - x, d.z - z) > 6.5) && treePts.every(t => Math.hypot(t[0] - x, t[1] - z) > 2.4) && city.obst.every(o => Math.hypot(o.x - x, o.z - z) > 8);
-  for (const r of city.blocks) {
+  for (const r of city.blocks) { if (r.open) continue;
     for (let e = 0; e < 4; e++) for (let s0 = 9; s0 < B - 8; s0 += rnd(13, 19)) {
       const x = e === 0 ? r.x0 + .9 : e === 1 ? r.x1 - .9 : r.x0 + s0, z = e === 2 ? r.z0 + .9 : e === 3 ? r.z1 - .9 : r.z0 + s0;
       if (!free(x, z)) continue;
@@ -600,7 +641,7 @@ function flush(group) { for (const [mat, list] of batch) { const m = new THREE.M
 const G = {
   box: new THREE.BoxGeometry(1, 1, 1), cyl: new THREE.CylinderGeometry(.5, .5, 1, 18), cyl6: new THREE.CylinderGeometry(.5, .5, 1, 6),
   plane: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), vplane: new THREE.PlaneGeometry(1, 1), roof: new THREE.CylinderGeometry(0, .72, 1, 4, 1).rotateY(Math.PI / 4),
-  tree: new THREE.IcosahedronGeometry(1.7, 0), sph: new THREE.SphereGeometry(.5, 10, 8), torus: new THREE.TorusGeometry(2.4, .35, 6, 20).rotateX(Math.PI / 2),
+  tree: new THREE.IcosahedronGeometry(1.7, 0), cone: new THREE.ConeGeometry(.5, 1, 7, 1), sph: new THREE.SphereGeometry(.5, 10, 8), torus: new THREE.TorusGeometry(2.4, .35, 6, 20).rotateX(Math.PI / 2),
 };
 // 배달지 이름: ○○아파트·○○오피스텔… (도시마다 겹치지 않게)
 const HN_PRE = ['햇살', '푸른', '은행나무', '한빛', '미소', '별빛', '하늘', '솔숲', '행복', '다온', '새봄', '라온', '늘봄', '초록', '온누리', '청솔', '목련', '무지개', '해오름', '달빛', '단풍', '진달래', '가람', '나래', '꿈마을', '파랑새', '은하', '세움', '한울', '보람'];
@@ -623,10 +664,118 @@ function vSign(word, col) {
   return (vsignMat[k] = new THREE.MeshBasicMaterial({ map: t }));
 }
 // 신호등 램프 재질: 위상 그룹 3 × 축 2 × 색 3
+// CH.2 강원 미리보기(사용자 시안 1~4 기반): 동쪽 바다·모래사장·방파제·등대, 서쪽·남북 산맥과 풍력발전기,
+// 동쪽 끝 해안도로(x = N*S)는 차 없는 '해안 질주 코스'(빨강·흰 연석, 부스터 패드, 체크무늬 게이트)
+function buildGangwon(g, C) {
+  const W = N * S, e = W + R / 2;
+  const sand = new THREE.Mesh(new THREE.PlaneGeometry(22, W + 900), lam('#f1dca8')); sand.rotation.x = -Math.PI / 2; sand.position.set(e + 11, .05, W / 2); g.add(sand);
+  const seaM = new THREE.MeshLambertMaterial({ color: 0x2f9fd8, transparent: true, opacity: .93 }); city.seaM = seaM;
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(700, W + 900), seaM); sea.rotation.x = -Math.PI / 2; sea.position.set(e + 22 + 350, .08, W / 2); g.add(sea);
+  const foam = new THREE.Mesh(new THREE.PlaneGeometry(2.2, W + 900), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .75 })); foam.rotation.x = -Math.PI / 2; foam.position.set(e + 22.5, .1, W / 2); g.add(foam); city.foam = foam;
+  for (const side of [-1, 1]) { const gr = new THREE.Mesh(new THREE.PlaneGeometry(W + 1200, 700), lam('#86c06b')); gr.rotation.x = -Math.PI / 2; gr.position.set(W / 2 - 300, .04, side < 0 ? -R / 2 - 350 : W + R / 2 + 350); g.add(gr); }
+  { const gr = new THREE.Mesh(new THREE.PlaneGeometry(700, W + R), lam('#86c06b')); gr.rotation.x = -Math.PI / 2; gr.position.set(-R / 2 - 350, .04, W / 2); g.add(gr); }
+  // 바다 쪽 가드레일 + 막힘
+  for (let z = -10; z <= W + 10; z += 4) put(G.cyl6, lam('#d9dde3'), e + .6, .7, z, 0, .25, 1.4, .25);
+  put(G.box, lam('#eef1f4'), e + .6, 1.25, W / 2, 0, .2, .35, W + 24);
+  city.builds.push({ x0: e + .3, x1: e + 800, z0: -800, z1: W + 800 });
+  // 질주 코스: 빨강·흰 연석, 패드, 게이트
+  const red = lam('#e53935'), wht = lam('#f4f4f4');
+  for (let z = 0, k = 0; z < W; z += 3, k++) { const m = k % 2 ? red : wht; put(G.box, m, W - R / 2 + .5, .12, z + 1.5, 0, 1, .24, 3); put(G.box, m, e - .5, .12, z + 1.5, 0, 1, .24, 3); }
+  city.pads = null; // v9.15: 부스터 발판은 사용자 요청으로 제거
+  { const gz = 5 * S - 14; // 시장 옆 출발 게이트(체크무늬)
+    put(G.box, lam('#2a2340'), W - R / 2 - .8, 4, gz, 0, .9, 8, .9); put(G.box, lam('#2a2340'), e + .8, 4, gz, 0, .9, 8, .9);
+    for (let c = 0; c < 16; c++) for (let rr = 0; rr < 2; rr++) put(G.box, (c + rr) % 2 ? lam('#111') : wht, W - R / 2 - .5 + (c + .5) * (R + 1) / 16, 7.6 + rr * .7, gz, 0, (R + 1) / 16, .7, .5); }
+  // 방파제 + 빨간 등대 + 작은 고깃배
+  const by = W * .58; put(G.box, lam('#c9ccd3'), e + 60, .8, by, 0, 70, 1.6, 6);
+  for (let k = 0; k < 14; k++) put(G.tree, lam('#b9bcc4'), e + 28 + k * 5, .9, by + (k % 2 ? 3.6 : -3.6), k, .9, .6, .9);
+  put(G.cyl, lam('#e53935'), e + 92, 6, by, 0, 4, 11, 4); put(G.cyl, wht, e + 92, 9, by, 0, 4.1, 1.2, 4.1); put(G.cyl, lam('#fff3c4'), e + 92, 12.6, by, 0, 2.6, 2, 2.6); put(G.roof, lam('#b71c1c'), e + 92, 14.4, by, 0, 3.6, 2, 3.6);
+  for (let k = 0; k < 5; k++) { const bx = e + 40 + k * 26, bz = by - 50 + (k % 2) * 110; put(G.box, wht, bx, .8, bz, k * .7, 3.4, 1.4, 9); put(G.box, lam(k % 2 ? '#1e88e5' : '#e53935'), bx, 1.7, bz, k * .7, 3.2, .4, 8.6); put(G.box, wht, bx, 2.6, bz - 1.4 * Math.cos(k * .7), k * .7, 2.4, 1.8, 2.6); }
+  // 산맥·풍력발전기: 카메라를 따라다니는 배경(스카이박스처럼 늘 지평선에 보임, 저사양 시야 330에서도 보이게 반지름 280)
+  const bd = new THREE.Group(); city.backdrop = bd; g.add(bd);
+  const sky = new THREE.Color(0x8fd3ff), mcol = ['#5f9e63', '#4f8f5c', '#6fae6a', '#7d9a78', '#58875f'];
+  const mMat = c => new THREE.MeshLambertMaterial({ color: new THREE.Color(c).lerp(sky, .28), fog: false, flatShading: true });
+  for (let a = 55; a <= 305; a += 9) { const rad = a * Math.PI / 180, rr = 470 + rnd(-10, 30), h = rnd(90, 190), r = rnd(60, 100);
+    const m = new THREE.Mesh(G.cone, mMat(pick(mcol))); m.scale.set(r * 2, h, r * 2); m.position.set(Math.cos(rad) * rr, h / 2 - 6, Math.sin(rad) * rr); m.rotation.y = rnd(0, 3); bd.add(m);
+    if (h > 165) { const sn = new THREE.Mesh(G.cone, mMat('#f4f7fa')); sn.scale.set(r * .5, h * .18, r * .5); sn.position.set(m.position.x, h - 6 - h * .09, m.position.z); sn.rotation.y = m.rotation.y; bd.add(sn); } }
+  for (let a = 80; a <= 285; a += 26) { const rad = a * Math.PI / 180, rr = 430 + rnd(0, 20), x = Math.cos(rad) * rr, z = Math.sin(rad) * rr, wm = new THREE.MeshLambertMaterial({ color: 0xf2f4f7, fog: false });
+    const pole = new THREE.Mesh(G.cyl6, wm); pole.scale.set(1, 34, 1); pole.position.set(x, 17 + 40, z); bd.add(pole);
+    const rot = new THREE.Group(); rot.position.set(x, 74, z); rot.lookAt(0, 74, 0);
+    for (let bI = 0; bI < 3; bI++) { const piv = new THREE.Group(); piv.rotation.z = bI * Math.PI * 2 / 3; const bl = new THREE.Mesh(G.box, wm); bl.scale.set(1, 14, .4); bl.position.y = 7; piv.add(bl); rot.add(piv); }
+    bd.add(rot); (city.turbines ||= []).push(rot); }
+  flush(g);
+}
+// v9.15 강원 재설계(사용자 요청): 시장은 작게, 나머지는 탁 트인 들판·숲·언덕. 배달지는 멀리 —
+// 북·남쪽 해변 아파트 단지(실제 판상형 아파트 단지처럼: 동별 탑, 주차장, 놀이터, 정문·경비실, 울타리)와 서쪽 산골 할머니 댁
+const GW_APT = [['파도마을', '#3f8fd8'], ['해오름', '#ff8a3d']], GRAN = ['감자밭', '옥수수밭', '메밀꽃', '산딸기', '돌담길', '솔바람', '느티나무', '장독대'];
+function gwBlock(r, i, j, treePts, roofCols, mats) {
+  const cx0 = r.x0 + B / 2, cz0 = r.z0 + B / 2, grassM = lam('#8cc46f');
+  put(G.box, grassM, cx0, .1, cz0, 0, B + .6, .2, B + .6);
+  const tree = (x, z, k = 1) => { if (ASSETS.tp.tree) treePts.push([x, z, Math.random() * 6, k]); else { put(G.tree, lam('#4f9e5a'), x, 3.4 * k, z, 0, k, 1.2 * k, k); put(G.cyl6, lam('#7a5a3a'), x, 1, z, 0, .4, 2, .4); } };
+  const apt = i >= 9 && (j <= 1 || j >= 9);
+  if (apt) { // 해변 아파트 단지: 블록 하나에 남향 판상형 2개 동
+    const ci2 = j <= 1 ? 0 : 1, [cname, ccol] = GW_APT[ci2], wall = lam('#f4f1ea'), band = lam('#d9dde3'), accent = lam(ccol), roofM = lam('#7d8792');
+    put(G.box, lam('#c9ccd1'), cx0, .22, cz0, 0, B - 2, .04, B - 2); // 단지 바닥(보도블록)
+    for (let k = 0; k < 4; k++) put(G.box, lam('#9aa0a8'), r.x0 + 8 + k * 10, .25, cz0, 0, .25, .03, 5); // 주차선
+    // 울타리(정문 쪽만 열림)
+    const fenceM = lam('#5c6b5a'); put(G.box, fenceM, cx0, .8, r.z0 + .6, 0, B, 1.2, .2); put(G.box, fenceM, cx0, .8, r.z1 - .6, 0, B, 1.2, .2); put(G.box, fenceM, r.x0 + .6, .8, cz0, 0, .2, 1.2, B);
+    put(G.box, fenceM, r.x1 - .6, .8, r.z0 + 10, 0, .2, 1.2, 18); put(G.box, fenceM, r.x1 - .6, .8, r.z1 - 10, 0, .2, 1.2, 18);
+    // 정문 + 경비실
+    put(G.box, accent, r.x1 - .8, 5, cz0 - 5.5, 0, .9, 10, .9); put(G.box, accent, r.x1 - .8, 5, cz0 + 5.5, 0, .9, 10, .9); put(G.box, accent, r.x1 - .8, 10, cz0, 0, 1.2, 1.4, 12);
+    put(G.box, lam('#ffffff'), r.x1 - 5, 1.6, cz0 + 9, 0, 3.4, 3, 3.4); put(G.box, accent, r.x1 - 5, 3.25, cz0 + 9, 0, 3.8, .3, 3.8);
+    // 놀이터
+    put(G.box, lam('#e8c27a'), r.x0 + 8, .26, cz0, 0, 9, .06, 9); put(G.box, lam('#ff5a5a'), r.x0 + 6, 1.4, cz0 - 2, 0, 2, 2.6, 2); put(G.roof, lam('#ffd23f'), r.x0 + 6, 3.4, cz0 - 2, 0, 2.6, 1.6, 2.6); put(G.box, lam('#4fb8ff'), r.x0 + 9, 1, cz0 - 2, .5, 1, .2, 4.4);
+    put(G.box, lam('#7c5cff'), r.x0 + 10, 1.5, cz0 + 2.5, 0, 3.4, .2, .2); put(G.cyl6, lam('#7c5cff'), r.x0 + 8.4, .8, cz0 + 2.5, 0, .2, 1.6, .2); put(G.cyl6, lam('#7c5cff'), r.x0 + 11.6, .8, cz0 + 2.5, 0, .2, 1.6, .2);
+    for (const sz of [0, 1]) { // 동: 길이 34 × 깊이 9 × 높이(15~20층)
+      const z = sz ? r.z1 - 9 : r.z0 + 9, x = cx0 + 2, L = 32, D = 8.5, fl = 15 + Math.floor(Math.random() * 6), H = fl * 2.9;
+      put(G.box, wall, x, H / 2 + .3, z, 0, L, H, D); // v9.15: 사무실 외벽 대신 흰 판상형 아파트
+      const fz = sz ? -1 : 1, glass = lam('#4d6f8f'), back = lam('#c7ccd3');
+      for (let f = 0; f < fl; f++) { const y = f * 2.9 + .3;
+        put(G.box, glass, x, y + 1.55, z + fz * (D / 2 + .05), 0, L - 2, 1.5, .12); // 남향 발코니 창(층마다 길게)
+        for (const u of [-1, 1]) put(G.box, wall, x + u * L / 4, y + 1.55, z + fz * (D / 2 + .1), 0, .5, 1.6, .2); // 세대 사이 벽
+        if (f) put(G.box, band, x, y + .5, z + fz * (D / 2 + .35), 0, L, .9, .7); // 발코니 난간
+        for (let w = -2; w <= 2; w++) put(G.box, back, x + w * 6.2, y + 1.7, z - fz * (D / 2 + .05), 0, 2.2, 1.1, .1); // 북쪽 작은 창
+      }
+      put(G.box, accent, x - L / 2 - .05, H * .72 + .3, z, 0, .3, H * .5, D * .7); put(G.box, accent, x + L / 2 + .05, H * .72 + .3, z, 0, .3, H * .5, D * .7); // 옆벽 색 띠
+      put(G.box, roofM, x, H + .6, z, 0, L + .4, .6, D + .4); put(G.box, wall, x - 6, H + 2.4, z, 0, 5, 3.2, 5); put(G.box, wall, x + 7, H + 2.4, z, 0, 5, 3.2, 5); // 옥탑(엘리베이터실)
+      put(G.box, lam('#8ec7e8'), x, 1.6, z + (sz ? -D / 2 - .1 : D / 2 + .1), 0, 4, 2.6, .2); put(G.box, accent, x, 3.3, z + (sz ? -D / 2 - .7 : D / 2 + .7), 0, 5, .3, 1.6); // 1층 공동현관 + 캐노피
+      const dong = (ci2 + 1) * 100 + (i - 9) * 2 + sz + 1 + (j === 1 || j === 10 ? 4 : 0);
+      const lot = { i, j, sx: 1, sz, cx: x, cz: z, door: new THREE.Vector3(r.x1 - 1.2, 0, z), face: 1, kind: 'house', custom: true, dest: 'apt', name: `${cname} ${ci2 + 1}단지 ${dong}동` };
+      city.lots.push(lot); city.builds.push({ x0: x - L / 2 - .3, x1: x + L / 2 + .3, z0: z - D / 2 - .3, z1: z + D / 2 + .3 });
+    }
+    for (let k = 0; k < 6; k++) tree(r.x0 + 3 + k * 8, cz0 + (k % 2 ? 6 : -6), .9);
+    return;
+  }
+  const gran = i <= 1 && j % 2 === 1;
+  if (gran) { // 산골 할머니 댁: 돌담 + 기와지붕 + 감나무 + 장독대
+    const x = cx0 + (i ? 8 : -6), z = cz0 + rnd(-6, 6), roofM = lam('#4a5568'), wood = lam('#8a5a32');
+    put(G.box, lam('#cfc8b8'), x, .6, z, 0, 14, 1, 10); put(G.box, lam('#f6efe0'), x, 2.6, z, 0, 12, 3.2, 8);
+    for (const dx of [-5.6, -1.9, 1.9, 5.6]) put(G.box, wood, x + dx, 2.6, z + 4.05, 0, .5, 3.2, .4);
+    put(G.roof, roofM, x, 5.6, z, 0, 17, 3, 13); put(G.box, lam('#3b4250'), x, 4.3, z, 0, 15.5, .4, 11.5);
+    const sw = lam('#a9a294'); put(G.box, sw, x, .9, z + 9.5, 0, 20, 1.4, 1); put(G.box, sw, x - 10, .9, z + 1, 0, 1, 1.4, 17); put(G.box, sw, x + 10, .9, z + 1, 0, 1, 1.4, 17);
+    for (let k = 0; k < 5; k++) put(G.sph, lam('#6b3a24'), x - 7 + k * 1.4, .9, z - 6.5, 0, 1.2, 1.4, 1.2);
+    tree(x + 7, z + 6, 1.1); put(G.sph, lam('#ff8a1f'), x + 7.6, 5.2, z + 6.4, 0, .6, .6, .6); put(G.sph, lam('#ff8a1f'), x + 6.2, 4.8, z + 5.6, 0, .6, .6, .6);
+    const lot = { i, j, sx: i ? 1 : 0, sz: 0, cx: x, cz: z, door: new THREE.Vector3(i ? r.x1 - 1.2 : r.x0 + 1.2, 0, z), face: i ? 1 : -1, kind: 'house', custom: true, dest: 'gran', name: `${GRAN[(j + i * 5) % GRAN.length]} 할머니 댁` };
+    city.lots.push(lot); city.builds.push({ x0: x - 8.5, x1: x + 8.5, z0: z - 6, z1: z + 5 });
+    for (let k = 0; k < 10; k++) tree(r.x0 + rnd(3, B - 3), r.z0 + rnd(3, B - 3) * (k % 2 ? .3 : 1), rnd(.8, 1.2));
+    return;
+  }
+  const roll = (i * 7 + j * 13) % 10;
+  if (roll < 4) { // 고랭지 배추밭 + 원두막
+    put(G.box, lam('#9a6b43'), cx0, .25, cz0, 0, B - 4, .1, B - 4);
+    for (let row = 0; row < 9; row++) { const z = r.z0 + 5 + row * 4.5; for (let c = 0; c < 10; c++) put(G.sph, lam(row % 2 ? '#7cc36a' : '#9bd77a'), r.x0 + 5 + c * 4, .6, z, 0, 2.6, 1.4, 2.6); }
+    if (roll === 0) { put(G.box, lam('#a0703a'), r.x1 - 7, 2.2, r.z1 - 7, 0, 5, .3, 5); put(G.roof, lam('#c4513b'), r.x1 - 7, 4.2, r.z1 - 7, 0, 6, 2.4, 6); [[-2, -2], [2, -2], [-2, 2], [2, 2]].forEach(([a, b]) => put(G.cyl6, lam('#7a5a3a'), r.x1 - 7 + a, 1.6, r.z1 - 7 + b, 0, .3, 3.2, .3)); city.builds.push({ x0: r.x1 - 10, x1: r.x1 - 4, z0: r.z1 - 10, z1: r.z1 - 4 }); }
+  } else if (roll < 7) { // 낮은 언덕 + 소나무
+    const hr = rnd(14, 19); put(G.sph, lam('#7fb866'), cx0, 0, cz0, 0, hr * 2, hr * .9, hr * 2); city.builds.push({ x0: cx0 - hr * .75, x1: cx0 + hr * .75, z0: cz0 - hr * .75, z1: cz0 + hr * .75 });
+    for (let k = 0; k < 5; k++) { const a = k * 1.3, d = hr * .45; tree(cx0 + Math.cos(a) * d, cz0 + Math.sin(a) * d, 1.1); }
+  } else { for (let k = 0; k < 14; k++) tree(r.x0 + rnd(3, B - 3), r.z0 + rnd(3, B - 3), rnd(.8, 1.25)); } // 솔숲
+}
 function buildCity(C) {
+  N = C.gw ? 11 : 7;
   if (city.group) scene.remove(city.group);
   const g = new THREE.Group(); city.group = g; scene.add(g);
-  _hnUsed.clear(); Object.assign(city, { blocks: [], builds: [], lots: [], rests: [], winMats: [], crossings: [] });
+  _hnUsed.clear(); Object.assign(city, { blocks: [], builds: [], lots: [], rests: [], winMats: [], crossings: [], express: !!C.gw, pads: null, turbines: null, gw: !!C.gw });
+  const gwDown = (i, j) => C.gw && i >= 8 && i <= 9 && j === 5; // 강원: 바닷가 작은 시장(음식점 8곳)
+  const gwTown = (i, j) => C.gw && ((i >= 8 && i <= 9 && j >= 4 && j <= 5) || ((i === 6 || i === 7) && j === 5)); // 시장 + 주유소 마을
   const W = N * S;
   const asph = facTex('art/asphalt.jpg', true); asph.repeat.set((W + 600) / 10, (W + 600) / 10);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 600, W + 600), new THREE.MeshLambertMaterial({ color: 0xc8c8cc, map: asph })); ground.rotation.x = -Math.PI / 2; ground.position.set(W / 2, 0, W / 2); g.add(ground);
@@ -635,12 +784,13 @@ function buildCity(C) {
     for (let s = 0; s < N; s++) {
       put(G.plane, yel, k * S, .03, s * S + S / 2, 0, .35, 1, B);
       put(G.plane, yel, s * S + S / 2, .03, k * S, 0, B, 1, .35);
-      [-6.3, 6.3].forEach(e => { put(G.plane, wht, k * S + e, .03, s * S + S / 2, 0, .2, 1, B); put(G.plane, wht, s * S + S / 2, .03, k * S + e, 0, B, 1, .2); });
+      [-(R / 2 - .8), R / 2 - .8].forEach(e => { put(G.plane, wht, k * S + e, .03, s * S + S / 2, 0, .2, 1, B); put(G.plane, wht, s * S + S / 2, .03, k * S + e, 0, B, 1, .2); });
+      for (const e of [-4.9, 4.9]) for (let d = R / 2 + 3; d < S - R / 2 - 2; d += 6) { put(G.plane, wht, k * S + e, .03, s * S + d + 1.5, 0, .18, 1, 3); put(G.plane, wht, s * S + d + 1.5, .03, k * S + e, 0, 3, 1, .18); } // 차로 나누는 흰 점선
     }
   }
   // 횡단보도 + 정지선 + 보행자 경로
   for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
-    for (let s = -3; s <= 3; s++) {
+    for (let s = -4; s <= 4; s++) {
       if (j < N) put(G.plane, wht, i * S + s * 2.1, .035, j * S + R / 2 + 2, 0, 1.1, 1, 3);
       if (i < N) put(G.plane, wht, i * S + R / 2 + 2, .035, j * S + s * 2.1, 0, 3, 1, 1.1);
     }
@@ -658,13 +808,21 @@ function buildCity(C) {
   const roofCols = ['#c4513b', '#3f6fb5', '#3e8e5e', '#8a5a3a'].map(c => lam(c));
   const houseCols = ['#ffffff', '#ffeed6', '#e8f0f8', '#f8e6e6'].map(c => texMat('art/housewall.jpg', [7.5, 6.2, .3], c));
   const treeM = lam('#4fae63'), trunkM = lam('#7a5a3a'), poleM = lam('#4a4f5c'), lampM = lam('#fff3c4');
-  const ci = Math.floor(N / 2), cj = Math.floor(N / 2);
+  const ci = C.gw ? 9 : Math.floor(N / 2), cj = C.gw ? 4 : Math.floor(N / 2);
   const parkSet = new Set(), treePts = [];
-  while (parkSet.size < 4) { const i = Math.floor(Math.random() * N), j = Math.floor(Math.random() * N); if (Math.abs(i - ci) + Math.abs(j - cj) > 1) parkSet.add(i + ',' + j); }
+  while (!C.gw && parkSet.size < 4) { const i = Math.floor(Math.random() * N), j = Math.floor(Math.random() * N); if (Math.abs(i - ci) + Math.abs(j - cj) > 1 && !gwDown(i, j) && !(C.gw && i === N - 1)) parkSet.add(i + ',' + j); }
   // 1) 블록·필지
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const r = blockRect(i, j); city.blocks.push(r);
+    if (C.gw && !gwTown(i, j)) { r.open = true; gwBlock(r, i, j, treePts, roofCols, mats); continue; }
     put(G.box, sideMat, r.x0 + B / 2, .15, r.z0 + B / 2, 0, B, .3, B);
+    if (C.gw && parkSet.has(i + ',' + j)) { // 강원: 고랭지 배추밭(흙 + 초록 이랑) + 원두막
+      put(G.box, lam('#9a6b43'), r.x0 + B / 2, .33, r.z0 + B / 2, 0, B - 3, .1, B - 3);
+      for (let row = 0; row < 9; row++) { const z = r.z0 + 5 + row * 4.5; for (let c = 0; c < 10; c++) put(G.sph, lam(row % 2 ? '#7cc36a' : '#9bd77a'), r.x0 + 5 + c * 4, .7, z, 0, 2.6, 1.4, 2.6); }
+      put(G.box, lam('#a0703a'), r.x1 - 7, 2.2, r.z1 - 7, 0, 5, .3, 5); put(G.roof, lam('#c4513b'), r.x1 - 7, 4.2, r.z1 - 7, 0, 6, 2.4, 6); [[-2, -2], [2, -2], [-2, 2], [2, 2]].forEach(([a, b]) => put(G.cyl6, lam('#7a5a3a'), r.x1 - 7 + a, 1.6, r.z1 - 7 + b, 0, .3, 3.2, .3));
+      city.builds.push({ x0: r.x1 - 10, x1: r.x1 - 4, z0: r.z1 - 10, z1: r.z1 - 4 });
+      continue;
+    }
     if (parkSet.has(i + ',' + j)) {
       put(G.box, grass, r.x0 + B / 2, .33, r.z0 + B / 2, 0, B - 3, .06, B - 3);
       put(G.box, path, r.x0 + B / 2, .37, r.z0 + B / 2, 0, B - 3, .04, 3); put(G.box, path, r.x0 + B / 2, .37, r.z0 + B / 2, 0, 3, .04, B - 3);
@@ -676,7 +834,7 @@ function buildCity(C) {
     }
     for (let sx = 0; sx < 2; sx++) for (let sz = 0; sz < 2; sz++) {
       const cx = r.x0 + (sx ? B * .75 : B * .25), cz = r.z0 + (sz ? B * .75 : B * .25);
-      const lot = { i, j, sx, sz, cx, cz, door: new THREE.Vector3(sx ? r.x1 - 1.2 : r.x0 + 1.2, 0, cz), face: sx ? 1 : -1, kind: 'house' };
+      const lot = { i, j, sx, sz, cx, cz, door: new THREE.Vector3(sx ? r.x1 - 1.2 : r.x0 + 1.2, 0, cz), face: sx ? 1 : -1, kind: 'house', down: gwDown(i, j) };
       if (i === ci && j === cj && sx === 0 && sz === 0) { lot.kind = 'center'; city.center = lot; }
       else lot.name = houseName();
       city.lots.push(lot);
@@ -686,14 +844,14 @@ function buildCity(C) {
     put(G.cyl6, poleM, r.x1 - 1, 3, r.z1 - 1, 0, .22, 6, .22); put(G.box, lampM, r.x1 - 1.5, 6, r.z1 - 1, 0, 1.2, .25, .4);
   }
   // 2) 음식점 지정
-  const cand = city.lots.filter(l => l.kind === 'house').sort(() => Math.random() - .5);
-  RESTS.forEach(([name, col], k) => { const l = cand[k]; l.kind = 'rest'; l.name = name; l.col = col; city.rests.push(l); });
+  const cand = city.lots.filter(l => l.kind === 'house' && !l.custom).sort(() => Math.random() - .5).sort((a, b) => (b.down ? 1 : 0) - (a.down ? 1 : 0));
+  (C.gw ? GW_RESTS : RESTS).forEach(([name, col], k) => { const l = cand[k]; l.kind = 'rest'; l.name = name; l.col = col; city.rests.push(l); });
   city.gas = null; buildGas(g);
   // 3) 건물
   const towerBias = C.traffic; // 큰 도시일수록 고층 비율이 높음
   for (const l of city.lots) {
     const w = B / 2 - 5, cx = l.cx, cz = l.cz, face = l.face;
-    if (l.kind === 'center' || l.kind === 'gas') continue;
+    if (l.kind === 'center' || l.kind === 'gas' || l.custom) continue;
     if (l.kind === 'rest') {
       if (ASSETS.tp.shop) {
         const b = tp('shop', l.col && new THREE.Color(0xffffff).lerp(new THREE.Color(l.col), .15)); b.position.set(cx + face * (w / 2 - 4.9), .3, cz); b.rotation.y = face > 0 ? Math.PI / 2 : -Math.PI / 2; g.add(b);
@@ -716,6 +874,7 @@ function buildCity(C) {
     }
     const roll = Math.random(), mat = pick(mats), H = rnd(C.h[0], C.h[1]);
     let kind = roll < .3 + .2 * towerBias ? 'tower' : roll < .45 + .2 * towerBias ? 'round' : roll < .6 + .2 * towerBias ? 'step' : roll < .75 + .1 * towerBias ? 'L' : 'house';
+    if (C.gw && !l.down) kind = Math.random() < .82 ? 'house' : 'step'; // 강원: 시내 밖은 낮은 집 위주
     let bw = w;
     if (kind === 'tower') { put(G.box, mat, cx, H / 2 + .3, cz, 0, w, H, w); put(G.box, roofMat, cx, H + .6, cz, 0, w + .4, .6, w + .4); }
     if (kind === 'round') { put(G.cyl, mat, cx, H / 2 + .3, cz, 0, w, H, w); put(G.cyl, roofMat, cx, H + .5, cz, 0, w + .3, .4, w + .3); }
@@ -747,8 +906,10 @@ function buildCity(C) {
     g.add(im); city.trees = { im, pts: treePts, mats, hid: new Set() };
   }
   placeObstacles(g, treePts);
+  if (C.gw) buildGangwon(g, C);
   // 센터: 편의점처럼 꾸민 배달센터 (줄무늬 간판·차양·유리창)
   const c = city.center, w = B / 2 - 3;
+  if (C.gw) { ruralStore(g, c); return; } // v9.16 강원: 시골 마을을 지키는 작은 편의점 + 버스정류장
   if (ASSETS.tp.center) { // Tripo로 만든 편의점 건물 + Gemini 간판
     const m = tp('center'); m.position.set(c.cx, .3, c.cz); g.add(m); m.updateMatrixWorld(true);
     const bx = new THREE.Box3().setFromObject(m), fx = bx.min.x, hh = bx.max.y - bx.min.y; c.front = fx;
@@ -769,11 +930,67 @@ function buildCity(C) {
 }
 
 
+// v9.16 사용자 요청: 강원 출발지는 시골에서 꿋꿋이 자리를 지키는 편의점(외관은 낡은 동네 상회, 안은 기존 최신식 편의점 그대로)
+const BOX1 = new THREE.BoxGeometry(1, 1, 1), CYL1 = new THREE.CylinderGeometry(.5, .5, 1, 16), CONE1 = new THREE.ConeGeometry(.5, 1, 16);
+function ruralStore(g, c) {
+  const add = (geo, col, x, y, z, sx, sy, sz, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, typeof col === 'string' ? lam(col) : col); m.scale.set(sx, sy, sz); m.position.set(x, y, z); m.rotation.set(0, ry, rz); g.add(m); return m; };
+  const box = (...a) => add(BOX1, ...a), cyl = (...a) => add(CYL1, ...a);
+  const Y = .3, H = 4.4, fx = c.cx - 4, bk = c.cx + 5, cz = c.cz, W = 13; c.front = fx;
+  box('#bdb8ad', (fx - 2.6 + bk) / 2, Y + .08, cz, bk - fx + 2.6, .16, W + 1.4); // 앞마당 시멘트
+  box('#f1e6cf', (fx + bk) / 2, Y + H / 2, cz, bk - fx, H, W); // 벽(크림색 미장)
+  box('#f1e6cf', fx + .2, Y + H + 1.2, cz, .4, 2.4, W + .4); // 간판 올리는 앞 벽
+  box('#8a8f87', (fx + bk) / 2, Y + H + .1, cz, bk - fx + .3, .25, W + .3); // 평지붕
+  box('#7fb3a3', fx - .06, Y + .6, cz, .14, 1.2, W); // 아래쪽 민트 타일
+  box('#6f9e8f', fx - .07, Y + 1.22, cz, .16, .08, W);
+  const glass = new THREE.MeshLambertMaterial({ color: '#3f5f73', emissive: '#16303e' }), fr = '#c9ced4';
+  for (const [z0, z1, y0] of [[-6, -1.6, 1.3], [1.6, 6, 1.3], [-1.4, 1.4, .05]]) { // 창 두 개 + 가운데 유리문
+    const zc = cz + (z0 + z1) / 2, zl = z1 - z0, y1 = 3.6; box(glass, fx - .09, Y + (y0 + y1) / 2, zc, .06, y1 - y0, zl);
+    box(fr, fx - .13, Y + y1, zc, .1, .12, zl + .1); box(fr, fx - .13, Y + y0, zc, .1, .12, zl + .1); box(fr, fx - .13, Y + (y0 + y1) / 2, cz + z0, .1, y1 - y0, .12); box(fr, fx - .13, Y + (y0 + y1) / 2, cz + z1, .1, y1 - y0, .12);
+  }
+  box(fr, fx - .13, Y + 1.8, cz, .1, .1, 2.6); // 문 손잡이 가로대
+  for (const [z, y, col] of [[-4.6, 2.9, '#ffd23f'], [-3.2, 2.5, '#ff6b5a'], [3.4, 2.8, '#7cd3ff'], [4.8, 2.4, '#ffd23f']]) box(col, fx - .14, Y + y, cz + z, .04, .8, .9); // 유리에 붙은 행사 전단
+  const aw = box('#4a7fb0', fx - 1.35, Y + 3.95, cz, 2.9, .1, W + .6, 0, .2); // 파란 함석 차양(살짝 녹슨)
+  for (let k = -6; k <= 6; k += 1.2) box('#3c6b97', fx - 1.35, Y + 4.0, cz + k, 2.9, .06, .12, 0, .2);
+  box('#a35a35', fx - 2.75, Y + 3.66, cz, .1, .1, W + .6); // 녹 자국 끝선
+  for (const z of [-6.4, 6.4]) box('#7a7f86', fx - 2.6, Y + 1.85, cz + z, .14, 3.7, .14);
+  const sTex = SIGN_TEX.gw_store || (SIGN_TEX.gw_store = new THREE.TextureLoader().load('art/sign/gw_store.webp', t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }));
+  const sg = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 10.4 / 5.19), new THREE.MeshBasicMaterial({ map: sTex })); sg.position.set(fx - .02, Y + H + 1.2, cz); sg.rotation.y = -Math.PI / 2; g.add(sg);
+  const open = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .96), openMat()); open.position.set(fx - .16, Y + 3.0, cz + 3.8); open.rotation.y = -Math.PI / 2; g.add(open);
+  cyl('#4a90c8', bk - 2, Y + H + 1.1, cz + 3.5, 2, 1.8, 2); cyl('#3a78a8', bk - 2, Y + H + 2.05, cz + 3.5, 2.05, .12, 2.05); // 옥상 물탱크
+  box('#9aa0a6', bk - 1.5, Y + H + 1.6, cz - 4, .08, 3, .08); box('#9aa0a6', bk - 1.5, Y + H + 2.8, cz - 4, .08, .08, 1.6); // 옛날 TV 안테나
+  // 가게 앞: 아이스크림 냉동고·음료 자판기·빈 상자·화분
+  box('#ffffff', fx - 1.2, Y + .5, cz + 5.2, 1.1, .9, 1.9); box('#4aa3df', fx - 1.2, Y + 1.0, cz + 5.2, 1.12, .12, 1.92); box('#bfe6ff', fx - 1.2, Y + 1.07, cz + 5.2, .8, .04, 1.6);
+  box('#d9493b', fx - .55, Y + 1.0, cz - 5.6, .9, 2.0, 1.2); box('#fff4d6', fx - 1.01, Y + 1.25, cz - 5.6, .04, 1.1, .9); box('#2b2f36', fx - 1.01, Y + .45, cz - 5.6, .04, .25, .6);
+  for (let k = 0; k < 3; k++) box(k % 2 ? '#2fb36b' : '#ffd23f', fx - 1.0, Y + .25 + k * .45, cz - 3.9, .9, .42, .7);
+  for (const z of [-2.2, 2.2]) { cyl('#b0643c', fx - .6, Y + .3, cz + z, .6, .5, .6); add(new THREE.SphereGeometry(.5, 10, 8), '#4f9e5a', fx - .6, Y + .85, cz + z, .9, .8, .9); }
+  // 옆마당: 파라솔 테이블 + 플라스틱 의자 + 나무 평상
+  const tx = c.cx - 1, tz = cz + 10;
+  cyl('#f4f4f4', tx, Y + .75, tz, 1.8, .08, 1.8); cyl('#e0e0e0', tx, Y + .4, tz, .12, .75, .12); cyl('#d8d8d8', tx, Y + 1.7, tz, .06, 2.6, .06);
+  add(CONE1, '#e23b3b', tx, Y + 3.1, tz, 3.6, .8, 3.6); add(CONE1, '#ffffff', tx, Y + 3.12, tz, 1.6, .5, 1.6);
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + .4, x = tx + Math.cos(a) * 1.5, z = tz + Math.sin(a) * 1.5; box('#e8473b', x, Y + .45, z, .6, .08, .6, -a); box('#e8473b', x + Math.cos(a) * .3, Y + .75, z + Math.sin(a) * .3, .1, .6, .6, -a); for (const [dx, dz] of [[-.25, -.25], [.25, -.25], [-.25, .25], [.25, .25]]) box('#c93a30', x + dx, Y + .22, z + dz, .06, .45, .06); }
+  const px = c.cx + 4.2, pz = cz + 10.5; box('#c08a50', px, Y + .55, pz, 3.6, .14, 2.6); for (let k = -1.4; k <= 1.4; k += .7) box('#a87440', px, Y + .63, pz + k * .9, 3.6, .03, .06);
+  for (const [dx, dz] of [[-1.6, -1.1], [1.6, -1.1], [-1.6, 1.1], [1.6, 1.1]]) box('#8a5a32', px + dx, Y + .25, pz + dz, .16, .5, .16);
+  city.builds.push({ x0: fx, x1: bk, z0: cz - W / 2, z1: cz + W / 2 }, { x0: fx - 1.8, x1: fx - .6, z0: cz + 4.2, z1: cz + 6.2 }, { x0: fx - 1.1, x1: fx, z0: cz - 6.3, z1: cz - 3.4 }, { x0: px - 1.9, x1: px + 1.9, z0: pz - 1.4, z1: pz + 1.4 }, { x0: tx - 1, x1: tx + 1, z0: tz - 1, z1: tz + 1 });
+  // 버스정류장: 인도 모퉁이, 지붕·뒤 유리·나무 벤치·둥근 정류장 표지
+  const bx = c.cx - B * .25 + 1.7, bz = cz - 8.2, blue = '#2f6fb3';
+  box(blue, bx + .1, Y + 2.75, bz, 2.0, .16, 5.2); box('#1f4f86', bx + .1, Y + 2.62, bz, 2.05, .1, 5.25);
+  for (const z of [-2.4, 2.4]) for (const x of [-.7, .85]) box('#8d959e', bx + x, Y + 1.35, bz + z, .12, 2.7, .12);
+  box(new THREE.MeshLambertMaterial({ color: '#cfe8f7', transparent: true, opacity: .45 }), bx + .85, Y + 1.5, bz, .05, 2.0, 4.7);
+  box('#2f6fb3', bx + .87, Y + 2.25, bz, .07, .35, 4.7);
+  box('#c08a50', bx + .45, Y + .55, bz, .55, .1, 3.8); box('#c08a50', bx + .75, Y + .85, bz, .08, .5, 3.8); for (const z of [-1.6, 1.6]) box('#6b7178', bx + .45, Y + .28, bz + z, .4, .5, .08);
+  box('#8d959e', bx - .9, Y + 1.5, bz - 3.4, .1, 3.0, .1);
+  const plate = new THREE.Mesh(new THREE.CircleGeometry(.55, 24), new THREE.MeshBasicMaterial({ map: textTex('정류장', blue, '#fff', 256, 256, 64), side: THREE.DoubleSide })); plate.position.set(bx - .96, Y + 2.85, bz - 3.4); plate.rotation.y = -Math.PI / 2; g.add(plate);
+  const tt = new THREE.Mesh(new THREE.PlaneGeometry(.9, 1.1), new THREE.MeshBasicMaterial({ map: textTex('농어촌 버스', '#f6efe0', '#2b2f36', 256, 300, 40) })); tt.position.set(bx - .96, Y + 1.7, bz - 3.4); tt.rotation.y = -Math.PI / 2; g.add(tt);
+  city.builds.push({ x0: bx - .8, x1: bx + .95, z0: bz - 2.5, z1: bz + 2.5 });
+  city.busStop = { x: bx, z: bz };
+}
+
+
 const SIGN_Y = .76;
 // 음식점 간판: Gemini 간판 그림(art/sign/{key}.webp) + 두께 있는 받침 상자 + 벽에서 띄우는 지지대로 입체감
 const SIGN_TEX = {}, signBackG = new THREE.BoxGeometry(1, 1, 1), signArmG = new THREE.BoxGeometry(.14, .14, 1);
 function shopSign(l) {
-  const key = INT_OF[l.name], gr = new THREE.Group(), W = 6.8, H = W / 3.1;
+  const key = SIGN_OF[l.name] || INT_OF[l.name], gr = new THREE.Group(), W = 6.8, H = W / (SIGN_AR[key] || 3.1);
   if (key && !SIGN_TEX[key]) SIGN_TEX[key] = new THREE.TextureLoader().load(`art/sign/${key}.webp`, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; });
   const back = new THREE.Mesh(signBackG, lam('#' + new THREE.Color(l.col || '#888').multiplyScalar(.55).getHexString())); back.scale.set(W * .97, H * .9, .32); back.position.z = .3; gr.add(back);
   const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), key ? new THREE.MeshBasicMaterial({ map: SIGN_TEX[key], transparent: true, alphaTest: .4 }) : new THREE.MeshBasicMaterial({ map: textTex(l.name, l.col) }));
@@ -1016,10 +1233,11 @@ function respawnCar(c, far) {
     const line = clamp((vert ? pi : pj) + Math.floor(rnd(-2, 3)), 0, N), along = vert ? game.pos.z : game.pos.x;
     const s = along + (Math.random() < .5 ? -1 : 1) * rnd(far ? 70 : 10, 170);
     if (s < 0 || s > W) continue;
-    const x = vert ? line * S - dir * 3.4 : s, z = vert ? s : line * S + dir * 3.4;
+    if (city.express && vert && line === N) continue; // 강원 해안 질주 코스엔 차 없음
+    const ln = Math.random() < .5 ? 1 : 0, x = vert ? line * S - dir * LANE(ln) : s, z = vert ? s : line * S + dir * LANE(ln);
     if (Math.hypot(x - game.pos.x, z - game.pos.z) < (far ? CAR_MIN_D : 25)) continue;
     if (cars.some(o => o !== c && o.m.visible && Math.hypot(o.m.position.x - x, o.m.position.z - z) < 12)) continue; // 다른 차 위에 생기지 않게
-    Object.assign(c, { vert, dir, line, s, v: c.base * .6, born: game.t, off: 0, wait: 0, honked: false, brk: null, idle: 0, yw: 0 }); c.m.position.set(x, 0, z); c.m.visible = true; return true; // v9.10: 위치를 바로 옮겨 둬야 같은 프레임에 다른 차가 같은 자리에 안 생김
+    Object.assign(c, { vert, dir, line, ln, s, v: c.base * .6, born: game.t, off: 0, wait: 0, honked: false, brk: null, idle: 0, yw: 0 }); c.m.position.set(x, 0, z); c.m.visible = true; return true; // v9.10: 위치를 바로 옮겨 둬야 같은 프레임에 다른 차가 같은 자리에 안 생김
   }
   return false; // 놓을 곳이 없으면 이번 프레임은 숨겨 두고 다음에 다시 시도
 }
@@ -1046,7 +1264,7 @@ function updateCars(dt, cong) {
     c.m.visible = on; if (!on) return;
     const dist = c.vert ? Math.abs(c.s - game.pos.z) + Math.abs(c.line * S - game.pos.x) : Math.abs(c.s - game.pos.x) + Math.abs(c.line * S - game.pos.z);
     if ((dist > 230 || c.s < -5 || c.s > W + 5) && !respawnCar(c, true)) { c.m.visible = false; return; }
-    const key = (c.vert ? 'v' : 'h') + c.line + (c.dir > 0 ? '+' : '-');
+    const key = (c.vert ? 'v' : 'h') + c.line + (c.dir > 0 ? '+' : '-') + (c.ln || 0);
     if (!lanes.has(key)) lanes.set(key, []); lanes.get(key).push(c);
   });
   for (const list of lanes.values()) {
@@ -1055,7 +1273,7 @@ function updateCars(dt, cong) {
       let target = c.base * (game.stageDef?.carSp || 1) * (1 - .55 * cong);
       const ahead = list[idx + 1];
       if (ahead) target = Math.min(target, Math.max(0, ((ahead.s - c.s) * c.dir - 7.5) * 1.3));
-      const laneC = c.vert ? c.line * S - c.dir * 3.4 : c.line * S + c.dir * 3.4, lat = c.vert ? game.pos.x : game.pos.z, alg = c.vert ? game.pos.z : game.pos.x;
+      const laneC = c.vert ? c.line * S - c.dir * LANE(c.ln) : c.line * S + c.dir * LANE(c.ln), lat = c.vert ? game.pos.x : game.pos.z, alg = c.vert ? game.pos.z : game.pos.x;
       if (Math.abs(lat - laneC) < 2.4 && !game.crash && (!game.riding || Math.abs(game.v) < 6)) { const g2 = (alg - c.s) * c.dir, slow = Math.abs(game.v) < 6; if (g2 > 0 && g2 < (slow ? 14 : 7)) target = Math.min(target, Math.max(0, (g2 - (slow ? 7 : 3.5)) * 2)); }
       // 세워 둔 스쿠터: 멈춰서 경적 → 잠시 뒤 옆 차로로 비켜 지나감
       let pass = false;
@@ -1107,8 +1325,8 @@ function updateCars(dt, cong) {
       c.idle = c.v < .5 && !c.wait ? (c.idle || 0) + dt : 0;
       if (c.idle > 5 && Math.hypot(c.m.position.x - game.pos.x, c.m.position.z - game.pos.z) > 70 && respawnCar(c, true)) { c.idle = 0; c.yw = 0; return; }
       const sw = (c.off || 0) * 5.2, tilt = pass && c.off < .95 ? .25 * c.dir : 0; // 비켜 갈 때 차로 가운데 쪽으로
-      if (c.vert) { c.m.position.set(c.line * S - c.dir * 3.4 + c.dir * sw, 0, c.s); c.m.rotation.y = (c.dir > 0 ? 0 : Math.PI) + (pass ? tilt * (1 - c.off) * 2 : 0); }
-      else { c.m.position.set(c.s, 0, c.line * S + c.dir * 3.4 - c.dir * sw); c.m.rotation.y = (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) + (pass ? tilt * (1 - c.off) * 2 : 0); }
+      if (c.vert) { c.m.position.set(c.line * S - c.dir * LANE(c.ln) + c.dir * sw, 0, c.s); c.m.rotation.y = (c.dir > 0 ? 0 : Math.PI) + (pass ? tilt * (1 - c.off) * 2 : 0); }
+      else { c.m.position.set(c.s, 0, c.line * S + c.dir * LANE(c.ln) - c.dir * sw); c.m.rotation.y = (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) + (pass ? tilt * (1 - c.off) * 2 : 0); }
       c.m.rotation.order = 'YXZ'; c.m.rotation.x = c.panic && c.panic.t < 1.2 ? Math.sin(Math.min(1, c.panic.t / 1.2) * Math.PI) * .09 : brk && c.v > .5 ? .07 : 0; // 급정거 때 앞이 숙여짐
       const dx = game.pos.x - c.m.position.x, dz = game.pos.z - c.m.position.z;
       const lx = c.vert ? Math.abs(dx) : Math.abs(dz), lz = c.vert ? Math.abs(dz) : Math.abs(dx);
@@ -1163,7 +1381,7 @@ function gridPath(starts, ends) { // starts: [{n, c, d}] (d = 도착 방향, -1�
     for (let nd = 0; nd < 4; nd++) {
       if (d >= 0 && (nd ^ 1) === d) continue; // U턴 금지
       const m = [n[0] + DIRS[nd][0], n[1] + DIRS[nd][1]]; if (m[0] < 0 || m[1] < 0 || m[0] > N || m[1] > N) continue;
-      const c2 = c + S + (d >= 0 && nd !== d ? 4 : 0), k2 = key(m, nd); // 회전은 살짝 비용
+      const c2 = c + S * (city.express && n[0] === N && m[0] === N ? .55 : 1) + (d >= 0 && nd !== d ? 4 : 0), k2 = key(m, nd); // 질주 코스는 더 빠르니 길안내가 우선 // 회전은 살짝 비용
       if (!(dist.get(k2) <= c2)) { dist.set(k2, c2); prev.set(k2, [k0, n]); open.push([c2, m, nd]); }
     }
   }
@@ -1224,7 +1442,7 @@ function puff() { // 낡은 씽씽이 배기 연기 (털털털)
 const flyFx = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xff8a2f, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); flyFx.visible = false;
 let rider, scooter, staff, beacon, beaconLabel, chevrons, ribbon, ribbon2, turnSign, cars = [], confetti;
 const keys = {}, joy = { x: 0, y: 0, on: false };
-let brakeHeld = false;
+let brakeHeld = false, steerL = false, steerR = false, gasHeld = false; // v9.18 모바일 버튼 조작
 
 function setupWorld() {
   P.cityObj = CITIES.find(c => c.id === P.city);
@@ -1356,7 +1574,8 @@ function axis() {
   if (keys.KeyW || keys.ArrowUp) y += 1; if (keys.KeyS || keys.ArrowDown) y -= 1;
   if (joy.on) { x = joy.x; y = joy.y;
     if (game.riding) { const m = Math.min(1, Math.hypot(joy.x, joy.y)), an = Math.atan2(joy.x, joy.y); // 모바일: 민 방향으로 가속하며 꺾기(옆으로만 밀어도 달림)
-      if (m < .18) { x = 0; y = 0; } else if (Math.abs(an) < 2.3) { y = m; x = clamp(an / 1.1, -1, 1); } else { y = -m; x = 0; } } }
+      if (m < .18) { x = 0; y = 0; } else if (Math.abs(an) < 1.95) { y = m; x = clamp(an / 1.1, -1, 1); } else { y = -m; x = clamp(Math.sign(an) * (Math.PI - Math.abs(an)) / 1.2, -1, 1); } } } // v9.12: 아래쪽 넓게(±68°) 당기면 후진, 후진 중에도 좌우로 꺾임
+  if (ctlBtnOn() && game.riding) { const bx = (steerR ? 1 : 0) - (steerL ? 1 : 0); if (bx || gasHeld) { x = bx || x; y = gasHeld ? 1 : (joy.on ? y : 0); } } // v9.18 버튼 조작: ◀▶ 핸들 + 초록 페달
   return { x, y, brake: keys.Space || brakeHeld };
 }
 const stick = $('#stick'), knob = stick.firstElementChild;
@@ -1381,17 +1600,32 @@ $('#tE').addEventListener('click', () => togglePhone());
 { const bk = $('#tBrk'); if (bk) { bk.addEventListener('pointerdown', e => { brakeHeld = true; bk.classList.add('on'); bk.setPointerCapture(e.pointerId); e.preventDefault(); });
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => bk.addEventListener(n, () => { brakeHeld = false; bk.classList.remove('on'); })); bk.addEventListener('contextmenu', e => e.preventDefault()); }
   const ub = $('#tUt'); if (ub) ub.addEventListener('pointerdown', e => { e.preventDefault(); startUTurn(); }); }
-// U턴: 스쿠터마다 스테이지당 횟수(낡은 씽씽이 1 → 2 → 3 → 5 → 7 → 9). 뒤로 휙 도는 드리프트
-const utMax = () => (SCOOTERS.find(x => x.id === P.scoot) || SCOOTERS[0]).ut || 1;
-const utLeft = () => game.run ? Math.max(0, utMax() - (game.run.ut || 0)) : 0;
-function renderUT() { const b = $('#tUt'); if (!b) return; const n = utLeft(); b.dataset.n = n; b.classList.toggle('off', n <= 0 || !game.riding); b.classList.toggle('hide', game.mode !== 'play' || game.phoneOpen); }
+// v9.18 모바일 버튼 조작(사용자 요청): 왼손 ◀▶ 핸들, 오른손 초록 페달(가속)·빨간 페달(브레이크). 두 손가락으로 동시에 눌러도 되게 버튼마다 따로 잡음
+function holdBtn(id, set) { const b = $(id); if (!b) return; b.addEventListener('pointerdown', e => { set(true); b.classList.add('on'); try { b.setPointerCapture(e.pointerId); } catch (er) {} e.preventDefault(); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => b.addEventListener(n, () => { set(false); b.classList.remove('on'); })); b.addEventListener('contextmenu', e => e.preventDefault()); }
+holdBtn('#tL', v => { steerL = v; }); holdBtn('#tR', v => { steerR = v; }); holdBtn('#tGas', v => { gasHeld = v; });
+const ctlBtnOn = () => isCoarse && P.ctlMode !== 'stick';
+function ctlModeTick() { const on = ctlBtnOn() && game.mode === 'play' && game.riding && !game.fly; if (document.body.classList.contains('ctlBtn') !== on) { document.body.classList.toggle('ctlBtn', on); if (!on) { steerL = steerR = gasHeld = false; document.querySelectorAll('#tL,#tR,#tGas').forEach(b => b.classList.remove('on')); } else { joy.on = false; joy.x = joy.y = 0; stickId = null; knob.style.transform = ''; } } }
+// U턴: 뒤로 휙 도는 드리프트
+// v9.12: 횟수 제한 없앰 → 쿨타임(낡은 씽씽이 10초, 좋은 스쿠터일수록 짧게)
+const UT_CD = { s50: 10, b125: 9, ev: 8, rx: 7, sx: 6, wing: 5 };
+const utCd = () => UT_CD[P.scoot] || 10;
+const utWait = () => game.run ? Math.max(0, (game.utAt ?? -99) + utCd() - game.t) : 0;
+const utLeft = () => game.run && utWait() <= 0 ? 1 : 0;
+function renderUT() { const b = $('#tUt'); if (!b) return; const w = utWait(), n = utLeft(); b.dataset.n = w > 0 ? Math.ceil(w) : ''; b.classList.toggle('off', n <= 0 || !game.riding); b.classList.toggle('hide', game.mode !== 'play' || game.phoneOpen); }
 // v9.8 모바일 첫 조작 연습: 처음 스쿠터에 타면 달리기 → 코너 → 브레이크를 하나씩 따라 하기 (한 번만, 건너뛰기 가능)
-const CTL_STEPS = [
+const CTL_STEPS_STICK = [
   { t: '조이스틱을 위로 밀어 달려 보세요', k: 'stick', ok: () => game.v > 6 },
   { t: '달리면서 조이스틱을 옆으로 밀면 다음 길로 알아서 꺾어요', k: 'side', ok: () => (game.asst && game.asst.turns || 0) > (game.ctl.turns0 || 0) || Math.abs(wrapA(game.head - (game.ctl.h0 ?? game.head))) > 1.2 },
   { t: '빨간 브레이크 버튼을 눌러 멈춰 보세요', k: 'brake', ok: () => brakeHeld && Math.abs(game.v) < 1.5 },
 ];
+const CTL_STEPS_BTN = [
+  { t: '오른쪽 초록 페달을 누르고 있으면 달려요', k: 'gas', ok: () => game.v > 6 },
+  { t: '교차로 앞에서 왼쪽 ◀ ▶ 버튼을 누르면 그쪽 길로 꺾어요', k: 'steer', ok: () => (game.asst && game.asst.turns || 0) > (game.ctl.turns0 || 0) || Math.abs(wrapA(game.head - (game.ctl.h0 ?? game.head))) > 1.2 },
+  { t: '빨간 페달을 눌러 멈춰 보세요', k: 'brake', ok: () => brakeHeld && Math.abs(game.v) < 1.5 },
+];
 function ctlTick(dt) {
+  const CTL_STEPS = ctlBtnOn() ? CTL_STEPS_BTN : CTL_STEPS_STICK;
   const el = $('#ctlTip');
   if (!isCoarse || !el) return;
   const can = game.mode === 'play' && game.riding && !game.tut && !game.intro && !game.phoneOpen && !game.inside && !game.accident && game.run;
@@ -1402,7 +1636,7 @@ function ctlTick(dt) {
     if (C.i >= CTL_STEPS.length) { P.ctlTut = true; save(); el.className = 'hide'; document.body.classList.remove('ctlStick', 'ctlBrake'); toastL('조작 연습 끝! 이제 배달하러 가요'); boing('reward'); return; } }
   const s2 = CTL_STEPS[C.i];
   if (el.dataset.i !== String(C.i)) { el.dataset.i = C.i; el.innerHTML = `<b>조작 연습 ${C.i + 1}/${CTL_STEPS.length}</b><span>${s2.t}</span><button id="ctlSkip">건너뛰기</button>`; $('#ctlSkip').onclick = e => { e.stopPropagation(); P.ctlTut = true; save(); }; }
-  el.className = 'on'; document.body.classList.toggle('ctlStick', s2.k !== 'brake'); document.body.classList.toggle('ctlBrake', s2.k === 'brake'); document.body.classList.toggle('ctlSide', s2.k === 'side');
+  el.className = 'on'; document.body.classList.toggle('ctlStick', s2.k !== 'brake' && !ctlBtnOn()); document.body.classList.toggle('ctlGas', s2.k === 'gas'); document.body.classList.toggle('ctlSteer', s2.k === 'steer'); document.body.classList.toggle('ctlBrake', s2.k === 'brake'); document.body.classList.toggle('ctlSide', s2.k === 'side');
 }
 // v9.8 모바일 코너링 보조: 도로가 바둑판이라 옆으로 밀면 다음 길로 90° 부드럽게 꺾고, 꺾는 동안 알아서 감속, 끝나면 길 방향에 딱 맞춘다
 const isCoarse = matchMedia('(pointer:coarse)').matches;
@@ -1410,9 +1644,11 @@ const assistOn = () => isCoarse && P.assist !== false;
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 function assistSteer(dt, sp, sc) {
   const A = game.asst || (game.asst = { tgt: null, armed: true });
+  if (ctlBtnOn() && !joy.on) return assistBtn(A, dt, sp, sc);
   const jm = joy.on ? Math.hypot(joy.x, joy.y) : 0, jan = Math.atan2(joy.x, joy.y), Q = Math.PI / 2;
   const axisH = Math.round(game.head / Q) * Q, dAx = wrapA(axisH - game.head);
-  const side = jm > .3 && Math.abs(jan) > .55 && Math.abs(jan) < 2.3;
+  const side = jm > .3 && Math.abs(jan) > .55 && Math.abs(jan) < 1.95;
+  if (game.v < -.2 || (jm > .3 && Math.abs(jan) >= 1.95)) { A.tgt = null; const k = jm > .3 && Math.abs(jan) >= 1.95 ? clamp(Math.sign(jan) * (Math.PI - Math.abs(jan)) / 1.2, -1, 1) : 0; if (game.v < -.2) game.head += k * 1.1 * dt; return 0; } // 후진: 90° 꺾기 대신 살살 조향
   if (!joy.on || jm < .3 || Math.abs(jan) < .45) A.armed = true;
   if (side && A.armed && A.tgt == null && game.v > .5) { A.tgt = axisH - Math.sign(jan) * Q; A.armed = false; A.turns = (A.turns || 0) + 1; }
   if (A.tgt != null && (game.v < .2 || game.crash)) A.tgt = null;
@@ -1427,10 +1663,33 @@ function assistSteer(dt, sp, sc) {
   if (sp > .5 && Math.abs(dAx) < .5) game.head += dAx * Math.min(1, dt * 2.2); // 손을 떼거나 앞으로 밀면 길 방향으로 곧게
   return 0;
 }
+// v9.18 버튼 조작의 핸들 보조: 교차로 근처에서 누르면 그 길로 90° 부드럽게(속도 자동 조절), 길 중간에선 누르는 만큼 핸들 꺾기(차로 바꾸기), 떼면 길 방향으로 곧게
+const nearIx = (x, z, m = 0) => Math.abs(x - Math.round(x / S) * S) < R / 2 + m && Math.abs(z - Math.round(z / S) * S) < R / 2 + m;
+function assistBtn(A, dt, sp, sc) {
+  const st = (steerR ? 1 : 0) - (steerL ? 1 : 0), Q = Math.PI / 2, axisH = Math.round(game.head / Q) * Q, dAx = wrapA(axisH - game.head);
+  if (game.v < -.2) { A.tgt = null; game.head += st * 1.1 * dt; return 0; } // 후진: ◀▶가 그대로 꺾임
+  if (!st) { A.armed = true; A.hold = false; }
+  if (A.tgt != null && (game.v < .2 || game.crash)) A.tgt = null;
+  if (st && A.armed && A.tgt == null && game.v > .5) {
+    const look = clamp(game.v * .55, 4, 11), ax = game.pos.x + Math.sin(game.head) * look, az = game.pos.z + Math.cos(game.head) * look;
+    if (nearIx(game.pos.x, game.pos.z, 2) || nearIx(ax, az, 0)) { A.tgt = axisH - st * Q; A.turns = (A.turns || 0) + 1; }
+    A.armed = false;
+  }
+  if (A.tgt != null) { // 교차로 회전
+    const d = wrapA(A.tgt - game.head), rate = 1.25 + sc.handle * .45;
+    game.head += Math.sign(d) * Math.min(Math.abs(d), rate * dt);
+    const cv = 10 + (sc.handle - 1.9) * 3; if (game.v > cv) game.v = Math.max(cv, game.v - 26 * dt);
+    if (Math.abs(d) < .02) { game.head = A.tgt; A.tgt = null; A.hold = true; } // 회전 끝: 손을 뗄 때까지 더 꺾지 않음
+    return Math.sign(d);
+  }
+  if (st && !A.hold) { const r = .75 * (1 - .35 * clamp(sp / sc.top, 0, 1)); if (Math.abs(wrapA(game.head - st * r * dt - axisH)) < .42 || Math.sign(wrapA(axisH - game.head)) === -st) game.head -= st * r * dt; return -st * .4; } // 길 중간: 살짝(최대 24°)만 꺾어 차로 바꾸기
+  if (sp > .5 && Math.abs(dAx) < .6) game.head += dAx * Math.min(1, dt * 2.6);
+  return 0;
+}
 function startUTurn() {
   if (game.mode !== 'play' || !game.riding || game.uturn || game.fly || game.crash || game.accident || game.inside || game.phoneOpen || game.intro || !game.run) return;
-  if (utLeft() <= 0) { play('error_004', .5); toast('이 스쿠터로는 이번 스테이지 U턴을 다 썼어요'); return; }
-  game.run.ut = (game.run.ut || 0) + 1; const dir = (axis().x || 0) > .2 ? -1 : 1;
+  if (utLeft() <= 0) { play('error_004', .5); toast(`U턴 쿨타임 ${Math.ceil(utWait())}초 남았어요`); return; }
+  game.utAt = game.t; const dir = (axis().x || 0) > .2 ? -1 : 1;
   game.uturn = { t: 0, d: .75, h0: game.head, dir, v0: Math.abs(game.v) };
   play('drop_002', .5); if (ac && soundOn) { const t = ac.currentTime; tone(1100, t, .35, 'sawtooth', .025); tone(900, t + .05, .3, 'square', .02); }
   game.shake = Math.max(game.shake || 0, .25); emote('excited', 1.2); popLabel('U턴!', '#7c5cff', game.pos); highlight('uturn', '멋진 U턴!', .4); renderUT();
@@ -1527,7 +1786,7 @@ function startTutorial() {
     cam.rotAcc = 0; cam.zoomAcc = 0;
     game.tut = { i: 0, steps: tutSteps(), walk: 0, last: game.pos.clone(), del0: game.run ? game.run.delivered : 0, doneT: 0 };
     document.body.classList.add('tutOn'); hype('배달 시작!', 'go'); play('confirmation_002', .7); renderTut();
-  });
+  }, 't');
 }
 function renderTut() {
   const T = game.tut, el = $('#tutC'); if (!T) { el.classList.add('hide'); tutHighlight(null); return; }
@@ -1553,15 +1812,18 @@ $('#tutSkip').addEventListener('click', () => { if (!game.tut) return; finishTut
 $('#dlgSkip').addEventListener('click', e => { e.stopPropagation(); const d = game.dialog; if (!d) return; d.k = d.lines.length - 1; d.ch = d.lines[d.k].length; renderDialog(); });
 
 /* ============ 환영 대화 ============ */
-function startDialog(lines, done) { game.dialog = { lines, k: 0, ch: 0, done }; $('#dlg').classList.remove('hide'); renderDialog(); }
+function startDialog(lines, done, vk) { game.dialog = { lines, k: 0, ch: 0, done, vk }; $('#dlg').classList.remove('hide'); renderDialog(); dlgVoice(); }
+function dlgVoice() { const d = game.dialog; if (d && d.vk) playVoice('chief', d.vk + d.k, 'c'); } // v9.15 센터장 성우 음성(audio/c/chief_{t|g}{번호}.mp3)
+// CH.2 강원 첫 시작 안내(센터장)
+const GW_INTRO = ['여기는 강원도! 배달의 잇츠 강원센터예요. 먼 길 오느라 고생 많았어요.', '바닷가 도로는 차가 없는 해안 질주 코스예요. 해변 아파트 단지까지 시원하게 달려 봐요!', "산골 할머니 댁이나 해변 아파트처럼 먼 배달은 '질주 콜'이라서 배달료가 40% 더 나와요.", '시장 골목엔 닭강정, 물회, 순두부 맛집이 모여 있어요. 바다 보면서 신나게 달려 봐요!'];
 function renderDialog() { const d = game.dialog; if (d) $('#dlg .tx').textContent = d.lines[d.k].slice(0, Math.floor(d.ch)); }
 function advanceDialog() {
   const d = game.dialog; if (!d) return;
   play('click_002', .6);
   if (d.ch < d.lines[d.k].length) { d.ch = d.lines[d.k].length; renderDialog(); return; }
   d.k++; d.ch = 0;
-  if (d.k >= d.lines.length) { game.dialog = null; $('#dlg').classList.add('hide'); d.done && d.done(); return; }
-  renderDialog();
+  if (d.k >= d.lines.length) { game.dialog = null; $('#dlg').classList.add('hide'); fadeVoice(.3); d.done && d.done(); return; }
+  renderDialog(); dlgVoice();
 }
 $('#dlg').addEventListener('click', advanceDialog);
 
@@ -1584,6 +1846,23 @@ const nearDoorRide = l => l && game.riding && Math.hypot(game.pos.x - l.door.x, 
 function startAct(k, d, from) { game.act = { k, t: 0, d, from: from || null }; }
 function faceDoor(l) { const dx = l.door.x - game.pos.x, dz = l.door.z - game.pos.z; if (dx * dx + dz * dz > .01) game.head = Math.atan2(dx, dz); }
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+// 달리기 자세 바로잡기(v9.14 사용자 요청): 달리기 클립의 골반·가슴 비틀림(좌우 돌림·기울임)을 줄여 진행 방향을 똑바로 보게 한다.
+// 서 있을 때의 골반·가슴 방향(캐릭터 기준)을 기억해 두고, 달릴 때는 그 기준에서 앞뒤 숙임만 살리고 돌림·옆 기울임을 덜어 낸다.
+const _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _se = new THREE.Euler();
+function straightRun(h, moving) {
+  const ud = h.userData; if (!ud.sb) { const f = n => { let r = null; h.traverse(o => { if (!r && o.isBone && o.name.replace(/[^A-Za-z0-9]/g, '').replace(/^mixamorig/, '') === n) r = o; }); return r; }; ud.sb = [f('Hips'), f('Spine1'), f('Spine2')].filter(Boolean); ud.sr = []; }
+  if (!ud.sb.length) return;
+  rider.updateMatrixWorld(true); const rq = rider.getWorldQuaternion(_sq2), rqi = rq.clone().invert();
+  ud.sb.forEach((b, i) => {
+    const rel = rqi.clone().multiply(b.getWorldQuaternion(_sq));
+    if (!moving) { ud.sr[i] = ud.sr[i] ? ud.sr[i].slerp(rel, .05) : rel; return; }
+    const rest = ud.sr[i]; if (!rest) return;
+    const dq = rel.clone().multiply(rest.clone().invert()); _se.setFromQuaternion(dq, 'YXZ');
+    const k = i === 0 ? [.2, .25] : [.3, .3]; _se.y *= k[0]; _se.z *= k[1];
+    const tw = rq.clone().multiply(new THREE.Quaternion().setFromEuler(_se)).multiply(rest);
+    const pw = b.parent.getWorldQuaternion(new THREE.Quaternion()).invert(); b.quaternion.copy(pw.multiply(tw)); b.updateMatrixWorld(true);
+  });
+}
 function heroBones(h) {
   if (h.userData.bones) return h.userData.bones;
   const f = n => { let r = null; h.traverse(o => { if (!r && o.isBone && o.name.replace(/[^A-Za-z]/g, '').endsWith(n)) r = o; }); return r; };
@@ -1598,14 +1877,15 @@ function aimBone(b, child, dir, k) {
   b.parent.getWorldQuaternion(_q3); _q3.invert().multiply(_q1);
   b.quaternion.slerp(_q3, k); b.updateMatrixWorld(true);
 }
-// 두 팔을 앞으로 모아 상자를 받쳐 드는 자세. reach가 클수록 팔을 더 뻗는다.
+// v9.19 봉지 드는 자세: 오른팔만 몸 옆으로 내려 봉지를 든다. reach가 클수록 앞으로 내민다(받기·건네기).
+// (예전 두 팔 상자 자세는 aimBone이 _q1을 덮어써서 두 번째 팔부터 방향이 틀어졌음 → 새 캐릭터에서 팔이 뒤틀려 보이던 원인)
+const _qh = new THREE.Quaternion();
 function holdPose(h, k, reach = 0) {
-  const B = heroBones(h); if (!B.la || k <= 0) return;
-  rider.getWorldQuaternion(_q1);
-  for (const [a, f, hd, sg] of [[B.la, B.lf, B.lh, 1], [B.ra, B.rf, B.rh, -1]]) {
-    aimBone(a, f, new THREE.Vector3(sg * .25, -.85 + reach * .6, .5 + reach * .3).normalize().applyQuaternion(_q1), k);
-    aimBone(f, hd, new THREE.Vector3(-sg * (.4 - reach * .3), -.05 + reach * .15, .9).normalize().applyQuaternion(_q1), k);
-  }
+  const B = heroBones(h); if (!B.ra || k <= 0) return;
+  rider.getWorldQuaternion(_qh);
+  const up = new THREE.Vector3(-.2, -.97 + reach * .55, .08 + reach * .75).normalize().applyQuaternion(_qh);
+  const fo = new THREE.Vector3(-.08, -.96 + reach * .75, .2 + reach * .7).normalize().applyQuaternion(_qh);
+  aimBone(B.ra, B.rf, up, k); aimBone(B.rf, B.rh, fo, k);
 }
 // 핸들 잡기: 스쿠터 모델의 앞쪽 위(핸들 끝) 두 점을 찾아 두고, 탈 때 두 팔을 2관절 IK로 그 점에 붙인다
 function findGrips(g, body) {
@@ -1640,10 +1920,9 @@ function gripPose(h, sc, k) {
   }
 }
 // 상자를 두 손 사이(조금 앞)에 둔다. 반환값: rider 로컬 좌표
-function handsMid(h, out) {
-  const B = heroBones(h); if (!B.lh || !B.rh) return null;
-  B.lh.getWorldPosition(_v1); B.rh.getWorldPosition(_v2); out.copy(_v1).add(_v2).multiplyScalar(.5);
-  rider.getWorldQuaternion(_q1); out.add(_v3.set(0, -.13, .12).applyQuaternion(_q1));
+function handsMid(h, out) { // 봉지 손잡이 위치(오른손), rider 로컬 좌표
+  const B = heroBones(h); if (!B.rh) return null;
+  B.rh.getWorldPosition(out); rider.getWorldQuaternion(_qh); out.add(_v3.set(0, -.07, 0).applyQuaternion(_qh));
   return rider.worldToLocal(out);
 }
 
@@ -1724,12 +2003,14 @@ function riderActs(hero, u, dt) {
   if (pm && u.pumpK > .01) { const B = heroBones(hero); B.rh && B.ra && (B.ra.getWorldPosition(_v2), _v1.copy(pm.pt).sub(_v2).normalize(), aimBone(B.ra, B.rf, _v1, u.pumpK), aimBone(B.rf, B.rh, _v1, u.pumpK)); }
   if (G) {
     const e = G.t, m = handsMid(hero, _v1);
-    if (m && e < .9) { c.visible = true; c.position.copy(m); const f = clamp((e - .3) / .6, 0, 1); if (G.door) { _v2.copy(G.door); rider.worldToLocal(_v2); c.position.lerp(_v2, Math.min(1, f * .6)); } c.position.y += Math.sin(Math.PI * f) * .3; c.scale.setScalar(.8 * (1 - f * .9)); }
-    else { c.visible = false; c.scale.setScalar(.8); }
+    if (m && e < .9) { c.visible = true; c.position.copy(m); const f = clamp((e - .3) / .6, 0, 1); if (G.door) { _v2.copy(G.door); rider.worldToLocal(_v2); c.position.lerp(_v2, Math.min(1, f * .6)); } c.position.y += Math.sin(Math.PI * f) * .3; c.scale.setScalar(1 - f * .9); c.rotation.set(0, 0, 0); }
+    else { c.visible = false; c.scale.setScalar(1); }
     if (e > 1.2) game.give = null;
   } else if (c.visible) {
-    c.scale.setScalar(.8);
+    c.scale.setScalar(1);
     const m = handsMid(hero, _v1); if (m) { c.position.copy(m); if (take) { const e = A.t / A.d; if (e < .35) c.position.z += (1 - e / .35) * .9; } }
+    u.bagSw = (u.bagSw || 0) + dt * (game.walk > 0 ? 8 : 2); const sw = game.walk > 0 ? Math.min(1, (game.wsp || 0) / 8) : .15;
+    c.rotation.set(Math.sin(u.bagSw) * .22 * sw - (game.walk > 0 ? .12 * sw : 0), 0, Math.sin(u.bagSw * .5) * .06 * sw);
   }
 }
 // 가게 쪽으로 카메라가 빠르게 다가간 뒤(0.45초) 문 전환으로 들어감
@@ -1753,7 +2034,7 @@ function interact() {
     const jc = J.find(j => j.picked && nearDoor(j.cust)); if (jc) { game.order = jc; game.stage = 'toCust'; return deliver(); } }
   if (game.riding) {
     if (Math.abs(game.v) > 3) { toast('속도를 줄여야 내릴 수 있어요'); return; }
-    game.riding = false; game.v = 0;
+    game.riding = false; game.v = 0; game.wv = null;
     game.pos.copy(game.scooterPos).add(new THREE.Vector3(-Math.cos(game.head), 0, Math.sin(game.head)).multiplyScalar(1.4));
     startAct('dismount', .5); play('drop_002', .7); return;
   }
@@ -1794,7 +2075,7 @@ function deliver() {
   o.grade = grade; const clear = afterDelivery(o) && !tasksLeft().length; snaps.length = 0; // 배달 이전으로는 되감지 않음
   const stars = Math.round((1 + score * 4) * 2) / 2;
   const tax = Math.round(o.fee * TAX / 10) * 10, net = o.fee - tax, debtPay = Math.min(P.debt || 0, net); o.net = net - debtPay; o.tax = tax; o.debtPay = debtPay;
-  P.debt = (P.debt || 0) - debtPay; P.money += net - debtPay; P.done++; P.rate += stars; save();
+  P.debt = (P.debt || 0) - debtPay; P.money += net - debtPay; if (game.run && game.run.free) game.run.earn = (game.run.earn || 0) + net - debtPay; P.done++; P.rate += stars; save();
   play(o.temp >= 65 ? 'thanks_good' : 'thanks_bad');
   custSay(o, o.temp >= 65); // 65% 이상이면 손님은 언제나 만족
   setTimeout(() => play('confirmation_001', .8), 600);
@@ -1816,7 +2097,7 @@ function deliver() {
   hype('배달 완료!', 'done');
   if (left) { setObj(`배달 완료! 남은 배달 ${game.jobs.length}건`); return; }
   const tl = tasksLeft();
-  if (game.run && game.run.delivered >= stageDef().goal && tl.length) { setObj(`배달은 끝! ${TASK_NAME[tl[0]]}까지 하면 클리어예요`); return; }
+  if (game.run && game.run.delivered >= stageDef().goal && tl.length) { setObj(`배달은 끝! ${taskName(tl[0])}까지 하면 클리어예요`); return; }
   setObj('배달 완료! 다음 주문을 잡으세요');
   setTimeout(autoPhone, 1300);
 }
@@ -1853,12 +2134,17 @@ const HOMES = [
   { id: 'pink', n: '핑크핑크 원룸', rent: 25000, mul: 2.1, bg: 'room_pink', img: 'art/int/room_pink.webp', lieY: 0, desc: '온통 사랑스러운 핑크 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
   { id: 'black', n: '올블랙 원룸', rent: 25000, mul: 2.1, bg: 'room_black', img: 'art/int/room_black.webp', lieY: 0, desc: '시크한 블랙 인테리어 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
   { id: 'green', n: '초록초록 원룸', rent: 25000, mul: 2.1, bg: 'room_green', img: 'art/int/room_green.webp', lieY: 0, desc: '식물 가득 초록 원룸. 사우나보다 피로도가 40% 빨리 차요(쉬면 2.1배, 그냥 있어도 1.4배).' },
+  // v9.15 챕터1(스테이지 1~8)을 모두 깨면 열리는 강원 오션뷰 원룸 3종(같은 방 구조 → 가림막 모델 공유)
+  { id: 'ocean1', ch2: true, n: '오션뷰 원룸 · 선셋 코랄', rent: 40000, mul: 2.5, idle: 1.6, bg: 'room_ocean1', img: 'art/int/room_ocean1.webp', lieY: 0, desc: '노을 지는 동해가 보이는 코랄빛 방. 쉬면 피로도 2.5배, 그냥 있어도 1.6배로 차요.' },
+  { id: 'ocean2', ch2: true, n: '오션뷰 원룸 · 블루 마린', rent: 40000, mul: 2.5, idle: 1.6, bg: 'room_ocean2', img: 'art/int/room_ocean2.webp', lieY: 0, desc: '등대가 보이는 하얀·파란 마린룩 방. 쉬면 피로도 2.5배, 그냥 있어도 1.6배로 차요.' },
+  { id: 'ocean3', ch2: true, n: '오션뷰 원룸 · 서프 라운지', rent: 40000, mul: 2.5, idle: 1.6, bg: 'room_ocean3', img: 'art/int/room_ocean3.webp', lieY: 0, desc: '서핑 보드와 야자수 화분이 있는 나무톤 방. 쉬면 피로도 2.5배, 그냥 있어도 1.6배로 차요.' },
+  { id: 'ocean4', ch2: true, prem: true, n: '오션뷰 프리미엄 스위트', rent: 80000, mul: 3.2, idle: 2.0, bg: 'room_ocean4', img: 'art/int/room_ocean4.webp', lieY: 0, desc: '벽 한 면이 통창! 동해가 한눈에 들어오는 화이트 오크·리넨 스위트(모던 코스탈 × 재팬디). 쉬면 피로도 3.2배, 그냥 있어도 2배.' },
 ];
 const RENT_GAMES = 5;
 const homeOf = () => HOMES.find(h => h.id === (P.home && P.home.id)) || HOMES[0];
 const restMul = () => (P.home && P.home.owe) ? 1 : homeOf().mul;
 // v9.8 원룸은 사우나보다 40% 빨리 회복: 쉬면 1.5→2.1배, 쉬지 않을 때도 1.4배
-const fatMul = () => P.rest ? restMul() : ((P.home && P.home.owe) || homeOf().id === 'sauna' ? 1 : 1.4);
+const fatMul = () => P.rest ? restMul() : ((P.home && P.home.owe) || homeOf().id === 'sauna' ? 1 : (homeOf().idle || 1.4));
 const FAT_MAX = 30, FAT_RATE = 1 / (15 * 60), REST_MUL = 1.5; // 15분에 1씩 회복, 사우나에서 쉬기 중이면 10분에 1(게임을 꺼 둔 동안도)
 const stageCostBase = id => 2 + Math.ceil(id / 2); // 3~6
 const stageCost = id => stageCostBase(id); // 입장할 때는 항상 피로도를 쓴다
@@ -1924,16 +2210,17 @@ function eatSnack(id, where) {
 }
 function bagSnack(id) { ensureP(); P.bag[id] = (P.bag[id] || 0) + 1; save(); }
 // 스테이지 중간 할 일: 5단계부터 편의점 간식, 7단계부터 주유
-const stageTasks = id => [...(id >= 5 ? ['snack'] : []), ...(id >= 7 ? ['gas'] : [])];
+const stageTasks = id => id === FREE_ID ? (game.run && game.run.hungry ? ['snack'] : []) : [...(GATE_DEF[id] ? ['gate'] : []), ...(id >= 5 ? ['snack'] : []), ...(id >= 7 ? ['gas'] : [])];
 const TASK_NAME = { snack: '편의점에서 간식 먹기', gas: '주유소에서 주유하기' };
 const tasksLeft = () => game.run ? stageTasks(game.run.id).filter(k => !game.run.tasks[k]) : [];
 function snackSpot() { const c = city.center, w = B / 2 - 3; return { door: new THREE.Vector3((c.front ?? c.cx - w / 2) - 1.6, 0, c.cz - 1.2), name: '편의점' }; }
-function taskSpot(k) { return k === 'snack' ? snackSpot() : city.gas; }
+function taskSpot(k) { return k === 'snack' ? snackSpot() : k === 'gate' ? gateSpot() : city.gas; }
 function finishTask(k) {
+  if (game.run && game.run.free) { game.run.tasks[k] = false; if (k === 'snack') { game.run.hungry = false; game.hungerDone = false; game.hungerArm = 0; game.run.nextHunger = game.run.t + FREE_T.hunger; game.navKey = null; if (!game.order) setTimeout(autoPhone, 1300); } play('confirmation_001', .7); renderGoals(); return false; }
   game.run.tasks[k] = true; renderGoals(); play('confirmation_001', .7);
   if (game.run.delivered >= stageDef().goal && !tasksLeft().length) { stageCeremony(game.run.grades[game.run.grades.length - 1] || 'A'); return true; }
   const left = tasksLeft();
-  setObj(game.run.delivered >= stageDef().goal ? `${TASK_NAME[left[0]]}만 하면 끝!` : '폰을 열어 다음 주문을 잡으세요');
+  setObj(game.run.delivered >= stageDef().goal ? `${taskName(left[0])}만 하면 끝!` : '폰을 열어 다음 주문을 잡으세요');
   if (k === 'snack') { game.navKey = null; if (!game.order) setTimeout(autoPhone, 1300); } // 배고픔 해결 → 다시 주문
   return false;
 }
@@ -1960,13 +2247,13 @@ function ownerLine(r, kind, fb) {
 }
 const OWNER_GIFT = ['날도 고생인데 이거 하나 드시고 가요!', '기사님 힘내라고 서비스예요~', '단골 기사님한테 드리는 거예요!'];
 /* --- 가게 안 3D: Tripo 디오라마(사용자가 고른 Gemini 시안 → Tripo 3D) --- */
-const INT_OF = { '바삭꿀닭': 'chicken', '치즈구름 피자': 'pizza', '말랑떡볶이': 'tteok', '용용반점': 'chinese', '쫀득족발': 'jokbal', '빵빵버거': 'burger', '스시별': 'sushi', '뜨끈 뚝배기': 'gukbap' };
+const INT_OF = { ...Object.fromEntries(GW_RESTS.map(r => [r[0], r[2]])), '바삭꿀닭': 'chicken', '치즈구름 피자': 'pizza', '말랑떡볶이': 'tteok', '용용반점': 'chinese', '쫀득족발': 'jokbal', '빵빵버거': 'burger', '스시별': 'sushi', '뜨끈 뚝배기': 'gukbap' };
 // 모델(1x1) 기준 좌표: o=사장님, m=내가 설 곳, s=앉을 곳 [x, z, 바라보는 각도], who=사장님 캐릭터
 const INT_SPOT = {
   burger: { o: [-.24, -.21], m: [-.05, .2], s: [-.2, .37, Math.PI], who: 'p_office' },
   sushi: { o: [.33, .03], m: [-.15, .15], s: [-.25, 0, -2.7], who: 'p_grandma', table: [.1, .18, .3, .28, .24] }, // 사장님은 포장 카운터 뒤, 나는 앞에서 받고 바 의자에 앉아 기다림
-  tteok: { o: [-.22, -.19], m: [0, .15], s: [-.08, .37, Math.PI], who: 'p_grandma' },
-  chicken: { o: [-.22, -.19], m: [0, .15], s: [-.08, .37, Math.PI], who: 'p_office' },
+  tteok: { o: [-.22, -.19], m: [0, .15], s: [-.08, .37, Math.PI], who: 'p_grandma', standEat: true }, // v9.15: 그림 속 의자와 안 맞아 공중에 앉던 문제 → 서서 기다림
+  chicken: { o: [-.22, -.19], m: [0, .15], s: [-.08, .37, Math.PI], who: 'p_office', standEat: true },
   store: { m: [.141, -.059], s: [-.151, .35, 0], noOwner: true, sitFloor: true, table: [-.24, .425, .44, .09, .155] }, // 테이블 뒤에 앉아 정면을 보고 먹는다 // 앉는 동작은 엉덩이가 의자 높이쯤 오도록 발(원점)을 바닥에
   pizza: { o: [-.05, -.18], m: [-.05, .08], s: [.37, .28, -Math.PI / 2], who: 'p_office' },
   chinese: { o: [0, -.18], m: [.05, .05], s: [-.13, .24, -Math.PI / 2], who: 'p_office' },
@@ -2060,7 +2347,7 @@ function addSigns(room, key, S = INT.S, model, onlyName) {
   for (const sg0 of (INT_SIGN[key] || []).slice(0, onlyName ? 1 : 9)) {
     // 그림 배경이 있는 가게: 그림 속 옛 이름 간판 위에 새 Gemini 간판을 덮음
     const sg = onlyName ? { ...sg0, sz: [Math.max(sg0.sz[0], sg0.sz[1] * 3.1) * 1.04, Math.max(sg0.sz[1], sg0.sz[0] / 3.1) * 1.04] } : sg0;
-    if (onlyName) { if (!SIGN_TEX[key]) SIGN_TEX[key] = new THREE.TextureLoader().load(`art/sign/${key}.webp`, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }); }
+    if (onlyName) { if (INT.signFile) key = INT.signFile; if (!SIGN_TEX[key]) SIGN_TEX[key] = new THREE.TextureLoader().load(`art/sign/${key}.webp`, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }); }
     else sg0.tex ||= boardTex(sg0);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(sg.sz[0] * S, sg.sz[1] * S), new THREE.MeshBasicMaterial({ map: onlyName ? SIGN_TEX[key] : sg0.tex, depthTest: false, transparent: true }));
     m.renderOrder = 3; m.position.y = sg.c[1] * S;
@@ -2156,8 +2443,9 @@ function tickInside(dt) {
 function enterRest(o) {
   // 대화 없이 바로: 조리 중이면 사장님 한마디 → 앉아서 기다림(가끔 기다리는 동안 간식 서비스) → 받고 나감
   const r = o.rest; faceDoor(r); play('glass_002', .6);
-  openInside(r.name, '가게 안', r.col); intOpen(INT_OF[r.name]); intWave('owner');
+  openInside(r.name, '가게 안', r.col); INT.signFile = SIGN_OF[r.name] || null; intOpen(INT_OF[r.name]); intWave('owner');
   if (r.kindness == null) r.kindness = rnd(.1, .3); // 기다리는 동안 서비스 줄 확률
+  if (o.readyAt - game.t > 4) o.readyAt = game.t + 4; // v9.15: 일찍 와도 최대 4초만 기다림
   if (game.t < o.readyAt) {
     inSay('사장님', ownerLine(r, 'wait', OWNER_WAIT), []);
     const left = o.readyAt - game.t, gift = left > 3 && Math.random() < r.kindness;
@@ -2223,7 +2511,8 @@ function enterStore() {
     el.innerHTML = `<img src="${x.img}" alt=""><span><b>${esc(x.n)}</b><small>${free ? '서비스' : won(x.price)} · ${Math.round(x.p2 * 100)}% 확률 피로도 +2</small></span>`; });
 }
 // 휘발유: 스쿠터마다 연료통(L)이 다르고 1L에 2,000원. game.fuel은 0~100(%)
-const FUEL_WON = 2000;
+// v9.16 사용자 지정: 서울(그 밖의 도시도) 1L 1,800원, 강원 1,700원
+const fuelWon = () => city && city.gw ? 1700 : 1800;
 const tankL = () => (SCOOTERS.find(x => x.id === P.scoot) || SCOOTERS[0]).tank || 5;
 // 주유소: 화면 전환 없이 밖에서 바로. 펌프 앞에 서서 노즐 쪽으로 팔을 뻗고, Gemini 주유 게이지 창이 차오름
 function gasGauge(T) {
@@ -2235,10 +2524,10 @@ function enterGas() {
   const g = city.gas; play('click_002', .5); game.v = 0;
   const pu = city.gasPump; if (pu) { game.pos.set(pu.x + pu.f * 1.35, 0, pu.z); game.head = Math.atan2(-pu.f, 0); game.pump = { pt: new THREE.Vector3(pu.x + pu.f * .5, 1.35, pu.z), on: false, t: 0, cp: new THREE.Vector3(pu.x + pu.f * 5.5, 2.4, pu.z - 4), cl: new THREE.Vector3(pu.x + pu.f * .9, 1.2, pu.z) }; } else faceDoor(g);
   $('#toast').classList.remove('on');
-  const T = tankL(), need = Math.ceil((100 - game.fuel) / 100 * T - 1e-6), can = Math.floor(Math.max(0, P.money) / FUEL_WON);
-  openInside('주유소', `휘발유 1L ${won(FUEL_WON)} · 연료통 ${T}L`, '#e23b3b', true);
+  const FW = fuelWon(), T = tankL(), need = Math.ceil((100 - game.fuel) / 100 * T - 1e-6), can = Math.floor(Math.max(0, P.money) / FW);
+  openInside('주유소', `휘발유 1L ${won(FW)} · 연료통 ${T}L`, '#e23b3b', true);
   const setG = gasGauge(T);
-  const fill = (L, free) => { const cost = free ? 0 : L * FUEL_WON; P.money -= cost; save(); if (cost) coinBurst($('#inBtns'), cost);
+  const fill = (L, free) => { const cost = free ? 0 : L * FW; P.money -= cost; save(); if (cost) coinBurst($('#inBtns'), cost);
     const f0 = game.fuel, f1 = Math.min(100, game.fuel + L / T * 100); if (game.pump) game.pump.on = true; play('drop_002', .4);
     inWait(Math.min(3.4, 1.2 + L * .3), `${L}L 넣는 중…`, () => {
       game.fuel = f1; setG(); renderFuel(); if (game.pump) { game.pump.on = false; game.pump.wave = 1.8; } play('confirmation_002', .6);
@@ -2247,14 +2536,14 @@ function enterGas() {
   const left = `지금 ${Math.round(game.fuel / 100 * T * 10) / 10}L / ${T}L`;
   if (need <= 0) return inSay('직원', `연료가 가득 차 있어요! (${left})`, [{ t: '출발!', go: () => { closeInside(); finishTask('gas'); } }]);
   if (can <= 0) return inSay('직원', `어서 오세요! 돈이 없으시구나… 오늘은 1L 서비스로 넣어 드릴게요~ (${left})`, [{ t: '감사합니다!', go: () => fill(1, true) }]);
-  const opts = [{ t: `가득 ${need}L (${won(Math.min(need, can) * FUEL_WON)})`, go: () => fill(Math.min(need, can)) }];
-  if (need > 2) { const half = Math.min(can, Math.ceil(need / 2)); if (half < Math.min(need, can)) opts.push({ t: `${half}L만 (${won(half * FUEL_WON)})`, cls: 'blue', go: () => fill(half) }); }
-  if (can < need) opts[0].t = `있는 돈만큼 ${can}L (${won(can * FUEL_WON)})`;
-  inSay('직원', `어서 오세요! 휘발유는 1L에 ${won(FUEL_WON)}이에요. 얼마나 넣을까요? (${left})`, opts);
+  const opts = [{ t: `가득 ${need}L (${won(Math.min(need, can) * FW)})`, go: () => fill(Math.min(need, can)) }];
+  if (need > 2) { const half = Math.min(can, Math.ceil(need / 2)); if (half < Math.min(need, can)) opts.push({ t: `${half}L만 (${won(half * FW)})`, cls: 'blue', go: () => fill(half) }); }
+  if (can < need) opts[0].t = `있는 돈만큼 ${can}L (${won(can * FW)})`;
+  inSay('직원', `어서 오세요! 휘발유는 1L에 ${won(FW)}이에요. 얼마나 넣을까요? (${left})`, opts);
 }
 // 주유소: 도시마다 필지 하나를 주유소로
 function buildGas(g) {
-  const cand = city.lots.filter(l => l.kind === 'house' && Math.hypot(l.cx - city.center.cx, l.cz - city.center.cz) > 120).sort(() => Math.random() - .5);
+  const cand = city.lots.filter(l => l.kind === 'house' && !l.custom && !l.down && Math.hypot(l.cx - city.center.cx, l.cz - city.center.cz) > (city.gw ? 60 : 120)).sort(() => Math.random() - .5);
   const l = cand[0]; if (!l) return; l.kind = 'gas'; l.name = '주유소'; city.gas = l;
   const w = B / 2 - 5, cx = l.cx, cz = l.cz, f = l.face, red = lam('#e23b3b'), white = lam('#f4f4f4'), grey = lam('#8a929c');
   const add = (geo, m, x, y, z, sx, sy, sz) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); g.add(o); return o; };
@@ -2305,6 +2594,128 @@ function takeAway(o, tapped) {
   if (tapped) play('error_004', .6); else play('click_002', .25);
   setTimeout(drop, 1000);
 }
+/* ============ v9.20 AI 라이벌 라이더 (사용자 선택: 스테이지 2부터) ============
+   맵을 달리는 경쟁 라이더. 콜 목록의 주문을 하나 찍고 가게로 달려가서, 먼저 도착하면 그 콜을 가져간다.
+   플레이어가 같은 콜을 수락했어도 가게에 먼저 닿는 쪽이 임자(플레이어가 먼저 픽업하면 라이벌이 포기). */
+const RIVAL_CH = ['cat', 'bunny', 'bear', 'idol', 'cyber'];
+const josa = (w, a, b) => { const c = w.charCodeAt(w.length - 1) - 0xac00; return w + (c >= 0 && c <= 11171 && c % 28 ? a : b); }; // 받침 있으면 a(이/과), 없으면 b(가/와)
+const rivals = [];
+function rivalCount() { if (!game.run || game.tut) return 0; const id = game.run.id; if (id === FREE_ID) return 2; return id < 2 ? 0 : id <= 3 ? 1 : id <= 6 ? 2 : 3; }
+function clearRivals() { for (const r of rivals) scene.remove(r.g); rivals.length = 0; }
+async function setupRivals() {
+  clearRivals(); const n = rivalCount(); if (!n) return;
+  const pool = RIVAL_CH.filter(id => id !== P.char).sort(() => Math.random() - .5).slice(0, n);
+  for (let k = 0; k < pool.length; k++) {
+    const c = charOf(pool[k]); await loadChar(c.file); if (!game.run) return;
+    const g = new THREE.Group(), sc = makeScooter(scootSpec(k % 2 ? 'b125' : 's50', 'base')); g.add(sc);
+    const h = makeHero(c.file, 2.1); if (h) { h.position.set(0, SEAT_Y, SEAT_Z); h.userData.play('sit', 0); h.userData.mixer.update(.05); g.add(h); }
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: textTex(`라이벌 ${c.ko.split(' ').pop()}`, '#7b2cbf'), depthTest: false, transparent: true })); tag.scale.set(3.6, .9, 1); tag.position.y = 4.2; tag.renderOrder = 9; g.add(tag);
+    const nd = [1 + Math.floor(Math.random() * (N - 2)), 1 + Math.floor(Math.random() * (N - 2))], p = nodeV(nd);
+    g.position.copy(p); scene.add(g);
+    rivals.push({ g, h, c, name: c.ko.split(' ').pop(), pos: p.clone(), pts: null, seg: 0, o: null, st: 'roam', wait: 1 + k * 1.5, sp: 0, head: 0 });
+  }
+}
+function rivalGo(r, to) { const rt = route(r.pos, to); r.pts = laneOffset(rt.pts, 4.4); r.seg = 1; }
+function rivalPickOrder(r) {
+  const mine = jobsOf(), taken = new Set(rivals.map(x => x.o).filter(Boolean));
+  const cand = game.orders.filter(o => !o.gone && !taken.has(o) && !mine.includes(o) && game.t >= o.visibleAt);
+  if (!cand.length) return null;
+  cand.sort((a, b) => a.rest.door.distanceTo(r.pos) - b.rest.door.distanceTo(r.pos));
+  return Math.random() < .65 ? cand[0] : pick(cand);
+}
+function loseJob(o, r) { // 라이벌이 먼저 가게에 도착 → 플레이어의 (아직 안 받은) 콜 취소
+  game.jobs = jobsOf().filter(j => j !== o);
+  if (game.jobs.length) retarget(); else { game.jobs = []; hideNav(); $('#food').classList.add('hide'); game.order = null; game.path = null; game.stage = 'choose'; game.nextOrder = Math.min(game.nextOrder, 1); }
+  play('error_004', .8); emote('angry', 1.8); toast(`라이벌 ${josa(r.name, '이', '가')} 먼저 ${o.rest.name}에 도착했어요! 콜을 뺏겼어요`); toastT = 3.5;
+  if (game.phoneOpen) renderPhone();
+}
+function tickRivals(dt, cong) {
+  if (!rivals.length || !game.run || game.run.over || game.stage === 'ceremony') return;
+  const sd = stageDef(), base = 22 * (.82 + .04 * Math.min(8, game.run.id === FREE_ID ? 5 : game.run.id)) * (1 - .3 * cong);
+  for (const r of rivals) {
+    const o = r.o, mine = o && jobsOf().includes(o);
+    // 플레이어가 먼저 픽업했거나 콜이 사라졌으면 포기
+    if (o && r.st === 'toRest' && ((mine && o.picked) || (!mine && o.gone && !game.orders.includes(o)))) { r.o = null; r.st = 'roam'; r.pts = null; r.wait = .8; }
+    if (r.st === 'roam' && r.pts && (r.look = (r.look || 0) - dt) <= 0) { r.look = 1.2 + Math.random(); const no = Math.random() < .7 && rivalPickOrder(r); if (no) { r.o = no; r.st = 'toRest'; rivalGo(r, no.rest.door); if (game.phoneOpen) renderPhone(); } }
+    if (!r.pts) {
+      r.wait -= dt; if (r.wait > 0) { r.sp = 0; continue; }
+      const no = rivalPickOrder(r);
+      if (no) { r.o = no; r.st = 'toRest'; rivalGo(r, no.rest.door); if (game.phoneOpen) renderPhone(); }
+      else { r.st = 'roam'; r.o = null; rivalGo(r, nodeV([Math.floor(Math.random() * N), Math.floor(Math.random() * N)])); }
+    }
+    // 경로 따라 달리기(교차로 앞에선 감속)
+    const P1 = r.pts[r.seg]; if (!P1) { r.pts = null; continue; }
+    const dx = P1.x - r.pos.x, dz = P1.z - r.pos.z, d = Math.hypot(dx, dz);
+    const want = r.st === 'roam' ? base * .7 : base, near = r.seg < r.pts.length - 1 ? clamp(d / 14, .45, 1) : clamp(d / 10, .3, 1);
+    r.sp = lerp(r.sp, want * near, Math.min(1, dt * 1.6));
+    const stp = r.sp * dt;
+    if (d <= stp + .05) { r.pos.set(P1.x, 0, P1.z); r.seg++;
+      if (r.seg >= r.pts.length) { r.pts = null; r.sp = 0;
+        if (r.st === 'toRest' && r.o) { const oo = r.o, mn = jobsOf().includes(oo);
+          if (mn && !oo.picked) loseJob(oo, r); else if (!mn && !oo.gone) takeAway(oo);
+          if (!mn || !oo.picked) { r.st = 'toCust'; r.wait = 0; rivalGo(r, oo.cust.door); r.o = null; } else { r.st = 'roam'; r.o = null; r.wait = 1; } }
+        else { r.wait = r.st === 'toCust' ? 2.5 : .5 + Math.random() * 2; r.st = 'roam'; } } }
+    else { r.pos.x += dx / d * stp; r.pos.z += dz / d * stp; }
+    if (d > .1) { const th = Math.atan2(dx, dz); let dh = th - r.head; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); r.head += dh * Math.min(1, dt * 7); }
+    r.g.position.set(r.pos.x, .3, r.pos.z); r.g.rotation.y = r.head; r.g.rotation.z = -clamp((r.sp > 3 ? 1 : 0) * 0, -.3, .3);
+    if (r.h && Math.hypot(camera.position.x - r.pos.x, camera.position.z - r.pos.z) < 90) r.h.userData.mixer.update(dt);
+  }
+}
+/* ============ v9.20 스피드 게이트 (사용자 선택: 장비·속도가 있어야 깨는 클리어 조건) ============
+   3스테이지부터 길 중간에 게이트가 서 있고, 정해진 속도 이상으로 통과해야 인정. 부스터나 더 좋은 스쿠터가 필요. */
+const GATE_DEF = { 3: [1, 60], 4: [1, 60], 5: [2, 65], 6: [2, 70], 7: [3, 75], 8: [3, 80] };
+function taskName(k, id = game.run && game.run.id) {
+  if (k !== 'gate') return TASK_NAME[k];
+  const d = GATE_DEF[id] || [1, 60], got = game.run && game.run.id === id ? Math.min(d[0], game.run.gates || 0) : 0;
+  return `스피드 게이트 ${d[0] > 1 ? `${got}/${d[0]}` : ''}${d[0] > 1 ? ' ' : ''}통과 (시속 ${d[1]}↑)`.replace('  ', ' ');
+}
+let gateMeshes = [];
+function clearGates() { for (const m of gateMeshes) scene.remove(m); gateMeshes = []; city.gates = null; }
+function setupGates(id) {
+  clearGates(); const def = GATE_DEF[id]; if (!def || game.tut) return;
+  const want = def[0] + 2, out = [], used = new Set();
+  const rd = city.rests.map(r => r.door);
+  for (let t = 0; t < 200 && out.length < want; t++) {
+    const vert = Math.random() < .5, i = Math.floor(Math.random() * (N - 1)), j = 1 + Math.floor(Math.random() * (N - 2)), key = `${vert}${i}${j}`;
+    if (used.has(key)) continue;
+    const x = vert ? j * S : (i + .5) * S, z = vert ? (i + .5) * S : j * S;
+    if (out.some(g => Math.hypot(g.x - x, g.z - z) < S * 1.4)) continue;
+    if (rd.some(p => Math.hypot(p.x - x, p.z - z) < 12)) continue;
+    used.add(key); out.push({ x, z, vert, need: def[1], done: false });
+  }
+  const pil = new THREE.CylinderGeometry(.45, .55, 8, 10), barG = new THREE.BoxGeometry(R + 1.6, 1.6, .6);
+  for (const g of out) {
+    const m = new THREE.Group(), col = new THREE.MeshLambertMaterial({ color: 0xff3d6e, emissive: 0xff3d6e, emissiveIntensity: .55 });
+    const a = new THREE.Mesh(pil, col), b = new THREE.Mesh(pil, col); a.position.set(-(R / 2 + .6), 4, 0); b.position.set(R / 2 + .6, 4, 0);
+    const bar = new THREE.Mesh(barG, col); bar.position.y = 8.2;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.6), new THREE.MeshBasicMaterial({ map: textTex(`시속 ${g.need}↑`, '#18213f', '#ffd23f', 512, 128, 64), side: THREE.DoubleSide })); sign.position.set(0, 8.2, .32);
+    const sign2 = sign.clone(); sign2.position.z = -.32; sign2.rotation.y = Math.PI;
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(R, 7.4), new THREE.MeshBasicMaterial({ color: 0xff3d6e, transparent: true, opacity: .16, side: THREE.DoubleSide, depthWrite: false })); veil.position.y = 3.9;
+    m.add(a, b, bar, sign, sign2, veil); m.position.set(g.x, 0, g.z);
+    m.rotation.y = g.vert ? 0 : Math.PI / 2; // vert = 세로(z) 도로 → 게이트 면은 x축과 나란히
+    scene.add(m); gateMeshes.push(m); g.m = m; g.col = col; g.veil = veil;
+  }
+  city.gates = out; game.run.gates = 0;
+}
+function gateSpot() { const gs = (city.gates || []).filter(g => !g.done); if (!gs.length) return null; gs.sort((a, b) => Math.hypot(a.x - game.pos.x, a.z - game.pos.z) - Math.hypot(b.x - game.pos.x, b.z - game.pos.z)); const g = gs[0]; return { door: new THREE.Vector3(g.x, 0, g.z), name: '스피드 게이트' }; }
+function tickGates(dt) {
+  const gs = city.gates; if (!gs || !game.run) return;
+  for (const g of gs) { if (g.done) { g.veil.material.opacity = .1; continue; } g.veil.material.opacity = .14 + Math.sin(game.t * 5) * .06; }
+  if (!game.riding || game.fly) return;
+  const kmh = Math.abs(game.v) * 3;
+  for (const g of gs) {
+    const along = g.vert ? game.pos.z - g.z : game.pos.x - g.x, across = g.vert ? game.pos.x - g.x : game.pos.z - g.z;
+    const side = Math.sign(along), was = g.side; g.side = side;
+    if (Math.abs(across) > R / 2 + .5 || Math.abs(along) > 4 || !was || was === side) continue;
+    if (g.done) continue;
+    if (kmh >= g.need) {
+      g.done = true; g.col.color.set(0x2fe07a); g.col.emissive.set(0x2fe07a); game.run.gates = (game.run.gates || 0) + 1;
+      play('maximize_006', .9); boing('reward'); emote('excited', 1.6); toast(`스피드 게이트 통과! 시속 ${Math.round(kmh)}`); toastT = 2.4; highlight('gate', `스피드 게이트 통과! 시속 ${Math.round(kmh)}`, .9); game.shake = Math.max(game.shake || 0, .2);
+      const d = GATE_DEF[game.run.id]; renderGoals();
+      if (d && game.run.gates >= d[0] && !game.run.tasks.gate) finishTask('gate');
+    } else { play('error_004', .6); toast(`시속 ${g.need} 이상으로 통과해야 해요 (지금 ${Math.round(kmh)}) · 부스터를 써 봐요!`); toastT = 2.8; }
+  }
+}
 // 배달료(실제 시세 기준, 서울): 한집배달 기본 3,000원(675m까지)·3,500원(1.9km까지)·이후 100m당 80원,
 // 묶음(알뜰)배달 기본 2,200원 + 100m당 80원 (한국아이닷컴 2024 배민 기준). 시간대 할증은 게임 설정.
 function surge() { const m = (game.run ? stageDef().min : P.min) % 1440; return (m >= 22 * 60 || m < 6 * 60) ? 1000 : ((m >= 11 * 60 + 30 && m < 13 * 60 + 30) || (m >= 17 * 60 + 30 && m < 20 * 60)) ? 500 : 0; }
@@ -2329,15 +2740,18 @@ function retarget() {
 function makeOrder() {
   const rest = pick(city.rests);
   let cust = null;
-  for (let k = 0; k < 30 && !cust; k++) { const l = pick(city.lots); if (l.kind !== 'house') continue; const d = Math.hypot(l.cx - rest.cx, l.cz - rest.cz); if (d > 40 && d < 280) cust = l; }
+  if (city.gw) { const ds = city.lots.filter(l => l.dest); cust = pick(ds); } // 강원: 배달지는 멀리(해변 아파트 단지·산골 할머니 댁)만
+  else for (let k = 0; k < 30 && !cust; k++) { const l = pick(city.lots); if (l.kind !== 'house') continue; const d = Math.hypot(l.cx - rest.cx, l.cz - rest.cz); if (d > 40 && d < 280) cust = l; }
   if (!cust) return;
   const cong = congestion();
-  const toRest = route(game.riding ? game.pos : game.scooterPos, rest.door).len, leg = route(rest.door, cust.door).len;
+  const toRest = route(game.riding ? game.pos : game.scooterPos, rest.door).len, legR = route(rest.door, cust.door), leg = legR.len;
   const distM = leg * M_PER_UNIT, kind = game.tut || jobCap() < 2 || goalRoom() < 2 && !jobsOf().length ? 'single' : jobsOf().length ? 'bundle' : Math.random() < .45 ? 'single' : 'bundle';
-  const fee = kind === 'single' ? feeSingle(distM) : feeBundle(distM);
+  let fee = kind === 'single' ? feeSingle(distM) : feeBundle(distM);
+  const rush = !!(city.gw && leg > 240); // 강원: 매장에서 10초 넘게 달려야 하는 먼 배달 = 질주 콜(+40%)
+  if (rush) fee = Math.round(fee * RUSH_FEE / 100) * 100;
   const attract = (1 - cong) * .5 + (1 - clamp(toRest / 300, 0, 1)) * .5;
   const life = 7 + 11 * (1 - attract), ph = phoneObj();
-  game.orders.push({ id: Math.random().toString(36).slice(2, 7), kind, rest, cust, fee, distM, toRestM: toRest * M_PER_UNIT, leg, toRest, visibleAt: game.t + ph.lag, expires: game.t + ph.lag + life, life, cong });
+  game.orders.push({ id: Math.random().toString(36).slice(2, 7), kind, rest, cust, fee, distM, toRestM: toRest * M_PER_UNIT, leg, toRest, rush, visibleAt: game.t + ph.lag, expires: game.t + ph.lag + life, life, cong });
   if (game.appOpen && game.phoneOpen) setTimeout(() => play('order', .8), ph.lag * 1000);
 }
 let lastPhoneRender = 0;
@@ -2352,7 +2766,7 @@ function renderPhone() {
   $('#appSub').textContent = game.order ? `배달 진행 중 · ${jobsOf().length}건` : `${P.cityObj.name} · 교통 ${congLabel(congestion())} · 데이터 ${won(ph.fee)}/월`;
   const list = $('#olist');
   const J = jobsOf(), more = J.length && wantMore();
-  const jobHtml = J.map(o => `<div class="ord job${o === game.order ? ' cur' : ''}"><div class="hd"><i class="kd ${o.kind}">${o.kind === 'single' ? '한집' : '묶음'}</i><b>${esc(o.picked ? (o.cust.name || '손님 댁') : o.rest.name)}</b><span class="js">${o.picked ? '배달' : '픽업'}</span><span class="fee"><img src="art/ui/gold.png" alt="">${Math.round(o.fee).toLocaleString('ko-KR')}</span></div></div>`).join('');
+  const jobHtml = J.map(o => `<div class="ord job${o === game.order ? ' cur' : ''}"><div class="hd"><i class="kd ${o.kind}">${o.kind === 'single' ? '한집' : '묶음'}</i>${o.rush ? '<i class="kd rush">질주 +40%</i>' : ''}${!o.picked && rivals.some(r => r.o === o) ? `<i class="kd rival">라이벌 ${esc(josa(rivals.find(r => r.o === o).name, '과', '와'))} 경쟁!</i>` : ''}<b>${esc(o.picked ? (o.cust.name || '손님 댁') : o.rest.name)}</b><span class="js">${o.picked ? '배달' : '픽업'}</span><span class="fee"><img src="art/ui/gold.png" alt="">${Math.round(o.fee).toLocaleString('ko-KR')}</span></div></div>`).join('');
   if (J.length && !more) { list.innerHTML = jobHtml + `<div class="empty"><img src="art/ui/ph/app.png" alt="">폰을 닫고(E) 길안내를 따라가세요.</div>`; return; }
   const sorts = ph.sorts || ['new']; if (!sorts.includes(P.sortMode)) P.sortMode = sorts[sorts.length - 1];
   const SN = { new: '새 주문순', near: '가까운 순', best: '꿀콜 순' }, NEED = { near: '4G', best: '5G' };
@@ -2366,7 +2780,7 @@ function renderPhone() {
   else vis.sort((a, b) => b.visibleAt - a.visibleAt);
   if (!vis.length) { list.innerHTML = head + `<div class="empty"><img src="art/ui/ph/app.png" alt="">주문을 기다리는 중…<br><small>${esc(ph.name)}: 주문이 약 ${ph.lag}초 늦게 보여요</small></div>`; bindSort(list); return; }
   game.shown = vis.slice(0, 4);
-  list.innerHTML = head + vis.slice(0, 4).map((o, k) => `<button class="ord" data-id="${o.id}"><div class="hd"><i class="no">${k + 1}</i><i class="kd ${o.kind}">${o.kind === 'single' ? '한집' : '묶음'}</i><b>${esc(o.rest.name)}</b></div><div class="rt"><img src="art/ui/ph/shop.png" alt=""><span class="km">${(nearM(o) / 1000).toFixed(1)}km</span><span class="ar">➜</span><img src="art/ui/ph/home.png" alt="">${esc(o.cust.name || '손님 댁')} <span class="km">${(o.distM / 1000).toFixed(1)}km</span></div><div class="r"><span><img src="art/ui/ph/cone.png" alt="">도로 ${congLabel(o.cong)}</span><span class="fee"><img src="art/ui/gold.png" alt="">${Math.round(o.fee).toLocaleString('ko-KR')}</span></div><div class="r"><span><img src="art/ui/ph/clock.png" alt="">${Math.ceil(o.expires - game.t)}초 후 사라짐</span></div><div class="tm"><i style="width:${clamp((o.expires - game.t) / o.life * 100, 0, 100)}%"></i></div></button>`).join('');
+  list.innerHTML = head + vis.slice(0, 4).map((o, k) => `<button class="ord" data-id="${o.id}"><div class="hd"><i class="no">${k + 1}</i><i class="kd ${o.kind}">${o.kind === 'single' ? '한집' : '묶음'}</i>${o.rush ? '<i class="kd rush">질주 +40%</i>' : ''}${rivals.some(r => r.o === o) ? `<i class="kd rival">라이벌 ${esc(rivals.find(r => r.o === o).name)} 출발!</i>` : ''}<b>${esc(o.rest.name)}</b></div><div class="rt"><img src="art/ui/ph/shop.png" alt=""><span class="km">${(nearM(o) / 1000).toFixed(1)}km</span><span class="ar">➜</span><img src="art/ui/ph/home.png" alt="">${esc(o.cust.name || '손님 댁')} <span class="km">${(o.distM / 1000).toFixed(1)}km</span></div><div class="r"><span><img src="art/ui/ph/cone.png" alt="">도로 ${congLabel(o.cong)}</span><span class="fee"><img src="art/ui/gold.png" alt="">${Math.round(o.fee).toLocaleString('ko-KR')}</span></div><div class="r"><span><img src="art/ui/ph/clock.png" alt="">${Math.ceil(o.expires - game.t)}초 후 사라짐</span></div><div class="tm"><i style="width:${clamp((o.expires - game.t) / o.life * 100, 0, 100)}%"></i></div></button>`).join('');
   bindSort(list);
   list.querySelectorAll('.ord[data-id]').forEach(b => b.onclick = () => { const o = game.orders.find(x => x.id === b.dataset.id); if (o && !o.gone) acceptOrder(o); });
 }
@@ -2465,11 +2879,11 @@ function tickGasBeam() {
 function fuelNav(dt) { navTo(taskSpot('gas'), 'fuel', '주유', '#ff8a1f', '주유소 도착', dt); setObj(nearDoor(taskSpot('gas')) ? 'F를 눌러 주유소에 들어가세요' : '기름이 거의 없어요! 주황색 길을 따라 주유소로 가세요'); }
 // 배고픔: 간식 할 일이 남은 스테이지에서 첫 배달을 마친 뒤 한 번. 캐릭터 줌 + '배가 고파요' → 편의점 길안내가 주문보다 먼저(초록 발판)
 const hungry = () => !!game.hungerDone && !!game.run && tasksLeft().includes('snack');
-function snackNav(dt) { const sp = snackSpot(); navTo(sp, 'task_snack', '간식', '#2fb36b', `${sp.name} 도착`, dt); if (!game.hunger) setObj(nearDoor(sp) ? 'F를 눌러 편의점에 들어가세요' : !game.riding && odist(sp) > 20 ? '스쿠터에 타고(F) 초록색 길을 따라 편의점으로!' : '배가 고파요! 초록색 길을 따라 편의점으로 가세요'); }
+function snackNav(dt) { const sp = snackSpot(); navTo(sp, 'task_snack', '간식', '#2fb36b', `${sp.name} 도착`, dt); if (!game.hunger) setObj(nearDoor(sp) ? 'F를 눌러 편의점에 들어가세요' : !game.riding && !P.gearOn && odist(sp) > 20 ? '스쿠터에 타고(F) 초록색 길을 따라 편의점으로!' : '배가 고파요! 초록색 길을 따라 편의점으로 가세요'); }
 function navFirst(dt) { if (lowFuel()) { fuelNav(dt); return true; } if (hungry()) { snackNav(dt); return true; } return false; }
 function hungerCheck() {
   if (game.hungerDone || game.hunger || !game.run || game.run.over || game.mode !== 'play' || game.tut) return;
-  if (game.run.delivered < Math.min(3, stageDef().goal) || !tasksLeft().includes('snack')) return; // 배달 3건(목표가 더 적으면 목표 수) 뒤에 배가 고파진다
+  if ((!game.run.free && game.run.delivered < Math.min(3, stageDef().goal)) || !tasksLeft().includes('snack')) return; // 배달 3건(목표가 더 적으면 목표 수) 뒤에 배가 고파진다
   if (game.order) { game.hungerArm = 0; return; } // 배달 의뢰 도중엔 안 뜸: 배달 끝난 직후나 주문 없을 때
   if (!game.hungerArm) game.hungerArm = game.t + 1.1; if (game.t < game.hungerArm) return;
   if (game.inside || game.phoneOpen || game.accident || game.crash || game.ceremony || game.intro || game.act || game.dialog || game.rewind || game.slide) return;
@@ -2573,6 +2987,7 @@ function accident(kind, why) {
     shieldFx(); game.shake = .5;
     highlight('shield', '보호막이 막아 준 사고', .2); renderShield(); return;
   }
+  if (game.run && game.run.free) { freeFine(kind, why); return; } // 외전: 실패 대신 벌금 내고 계속
   game.accident = { t: 0, kind }; game.accAt = game.t; if (game.intro) { game.intro = null; } $('#hypeB').classList.remove('on'); game.slowmo = 1.1; game.phoneOpen = false; $('#phone').classList.remove('on'); document.body.classList.remove('phoneOn');
   if (game.order) game.order.bumps++;
   play('drop_002', 1); play('error_004', .9);
@@ -2658,7 +3073,7 @@ function update(dt) {
   if (game.intro) { const it = game.intro, was = it.t; it.t += dt; game.invul = Math.max(game.invul || 0, 1.5); // 인트로·튜토리얼 중엔 사고 없음
     if (was < 0 && it.t >= 0) { const hero = rider.userData.hero; it.clip = hero ? hero.userData.pick(charOf(P.char).anim.start) : null; charSay('start', { dur: 2.6 }); }
     if (it.t > 2.7 && !it.tut) {
-      if (needTutorial()) { it.tut = true; startTutorial(); }
+      if (needTutorial()) { it.tut = true; startTutorial(); } else if (city.gw && !P.gwIntro) { P.gwIntro = true; save(); startDialog(GW_INTRO, () => beginRide(), 'g'); }
       else beginRide();
     } }
   if (game.dialog) { const d = game.dialog; if (d.ch < d.lines[d.k].length) { d.ch += dt * 28; renderDialog(); } }
@@ -2675,13 +3090,19 @@ function update(dt) {
     if (B.on && !bOn) B.cd = sc.cd || 0; // 부스터가 끝나면 쿨타임
     if (bOn && !B.on) { play('maximize_006', .9); B.fx = .6; emote('excited', 1.5); highlight('boost', '부스터로 도심 질주!', .7); }
     B.on = bOn; B.e = clamp(B.e + (bOn ? -34 : 11) * dt, 0, 100);
-    const top = noFuel ? 20 / 3 : sc.top * (1 - .3 * cong) * (bOn ? 1.5 : 1), // 연료 0: 부스터 불가 + 최고 20km/h
-      thr = locked ? 0 : bOn ? 1 : a.y, steer = locked ? 0 : a.x;
-    if (a.brake && !locked) game.v -= Math.sign(game.v) * Math.min(Math.abs(game.v), 26 * dt);
-    else if (thr > 0) { if (game.v < top) game.v += sc.acc * thr * dt * (game.v < 0 ? 3 : 1) * (bOn ? 2.2 : 1); else if (noFuel) game.v -= 10 * dt; }
-    else if (thr < 0) game.v += (game.v > 0 ? 22 : 12) * thr * dt;
+    game.padT = Math.max(0, (game.padT || 0) - dt);
+    const onEx = city.express && Math.abs(game.pos.x - N * S) < R / 2 + .5;
+    if (city.pads && !game.fly) for (const pd of city.pads) if (Math.abs(game.pos.x - pd.x) < 3.4 && Math.abs(game.pos.z - pd.z) < 2.6 && game.padT < .6) { game.padT = 1.6; play('maximize_006', .8); if (B) B.fx = .6; highlight('pad', '질주 부스터!', .5); game.shake = Math.max(game.shake || 0, .15); if (game.run) game.run.pads = (game.run.pads || 0) + 1; }
+    const pOn = game.padT > 0 && !noFuel;
+    const top = noFuel ? 20 / 3 : sc.top * (onEx ? 1 : 1 - .3 * cong) * (bOn ? 1.5 : pOn ? 1.45 : 1), // 연료 0: 부스터 불가 + 최고 20km/h
+      thr = locked ? 0 : bOn ? 1 : pOn ? Math.max(.6, a.y) : a.y, steer = locked ? 0 : a.x;
+    game.brkStill = a.brake && !locked && isCoarse && game.v <= .3 ? (game.brkStill || 0) + dt : 0;
+    if (game.brkStill > .6) game.v = Math.max(-5, game.v - 7 * dt); // v9.12 모바일: 멈춘 뒤 브레이크를 계속 누르면 후진
+    else if (a.brake && !locked) game.v -= Math.sign(game.v) * Math.min(Math.abs(game.v), (isCoarse ? 31.2 : 52) * dt); // v9.15: 모바일 +20%, PC 2배
+    else if (thr > 0) { if (game.v < top) game.v += sc.acc * thr * dt * (game.v < 0 ? 3 : 1) * (bOn || pOn ? 2.2 : 1); else if (noFuel) game.v -= 10 * dt; }
+    else if (thr < 0) game.v += (game.v > 0 ? 44 : 12) * thr * dt; // v9.15: 아래키 제동 2배(후진 가속은 그대로)
     else game.v -= Math.sign(game.v) * Math.min(Math.abs(game.v), (locked ? 14 : 4) * dt);
-    game.v = game.v > top ? Math.max(top, game.v - 14 * dt) : Math.max(-4, game.v); // 부스터가 끝나면 스르륵 감속
+    game.v = game.v > top ? Math.max(top, game.v - 14 * dt) : Math.max(-5, game.v); // 부스터가 끝나면 스르륵 감속
     const sp = Math.abs(game.v);
     if (game.uturn) tickUTurn(dt); else if (assistOn() && !game.fly) { const sv = locked ? 0 : assistSteer(dt, sp, sc); game.lean = lerp(game.lean, sv * Math.min(sp / sc.top, 1) * .45, dt * 6); } else { game.head += -steer * sc.handle * Math.max(game.curbT > 0 ? .9 : .3, Math.min(sp / 5, 1)) * (1 - .45 * sp / sc.top) * Math.sign(game.v || 1) * dt;
     game.lean = lerp(game.lean, -steer * Math.min(sp / sc.top, 1) * .45, dt * 6); }
@@ -2707,22 +3128,30 @@ function update(dt) {
     game.inX = inX;
     game.scooterPos.copy(game.pos); game.scooterHead = game.head; tickFuel(dt);
   } else {
-    const mx = locked ? 0 : a.x, mz = locked ? 0 : a.y, l = Math.hypot(mx, mz);
+    const mx = locked ? 0 : a.x, mz = locked ? 0 : a.y, l = Math.hypot(mx, mz), gr = gearOf(), top = walkTop();
+    const wv = game.wv || (game.wv = { x: 0, z: 0 });
+    let tx = 0, tz = 0;
     if (l > .1) {
       const yaw = cam.yaw + cam.yawOff, fx = Math.sin(yaw), fz = Math.cos(yaw);
       const dx = fx * mz - fz * mx, dz = fz * mz + fx * mx, n = Math.hypot(dx, dz);
-      game.pos.x += dx / n * 7 * Math.min(l, 1) * dt; game.pos.z += dz / n * 7 * Math.min(l, 1) * dt;
-      let dh = Math.atan2(dx, dz) - game.head; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); game.head += dh * Math.min(1, dt * 12);
-      game.walk += dt * 10;
-    } else game.walk = 0;
-    collideRects(game.pos, city.builds, .5); if (!game.act) scooterBlock(game.pos); game.pos.y = .3;
+      tx = dx / n * top * Math.min(l, 1); tz = dz / n * top * Math.min(l, 1);
+      let dh = Math.atan2(dx, dz) - game.head; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); game.head += dh * Math.min(1, dt * (gr && gr.glide ? 7 : 12));
+    }
+    // 인라인: 가속·감속에 관성(멈추면 조금 미끄러짐). 맨발·러닝화: 바로 반응
+    const k = gr && gr.glide ? Math.min(1, dt * (l > .1 ? 4 : 2.6)) : 1;
+    wv.x += (tx - wv.x) * k; wv.z += (tz - wv.z) * k;
+    const ws = Math.hypot(wv.x, wv.z);
+    game.pos.x += wv.x * dt; game.pos.z += wv.z * dt; game.wsp = ws;
+    if (ws > .4) game.walk += dt * (gr && gr.glide ? 4.5 : 10 * Math.min(1.4, ws / 7)); else game.walk = 0;
+    if (collideRects(game.pos, city.builds, .5) && game.wv) { game.wv.x *= .8; game.wv.z *= .8; } if (!game.act) scooterBlock(game.pos); game.pos.y = .3;
     if (city.obst) for (const ob of city.obst) { const ddx = game.pos.x - ob.x, ddz = game.pos.z - ob.z, d = Math.hypot(ddx, ddz); if (d < ob.r + .35) { const k = (ob.r + .35 - d) / (d || 1); game.pos.x += ddx * k; game.pos.z += ddz * k; } }
   }
-  updateCars(dt, cong); hungerCheck(); tickHonk(dt); tickPop(dt); updatePeds(dt); updateCrash(dt); stageTick(dt); recordSnap(dt);
+  if (city.turbines) { for (const t of city.turbines) for (const pv of t.children) pv.rotation.z += dt * 1.1; if (city.backdrop) city.backdrop.position.set(camera.position.x, 0, camera.position.z); if (camera.far < 560) { camera.far = 560; camera.updateProjectionMatrix(); } if (city.foam) city.foam.position.x = N * S + R / 2 + 22.5 + Math.sin(game.t * .8) * .8; }
+  updateCars(dt, cong); tickRivals(dt, cong); tickGates(dt); hungerCheck(); tickHonk(dt); tickPop(dt); updatePeds(dt); updateCrash(dt); stageTick(dt); recordSnap(dt);
   if ((game.order ? wantMore() && game.stage !== 'ceremony' : ['choose', 'openApp', 'openPhone'].includes(game.stage)) && !(game.run && game.run.delivered + jobsOf().length >= stageDef().goal)) {
     game.nextOrder -= dt;
     if (game.nextOrder <= 0) { makeOrder(); game.nextOrder = rnd(2.5, 6) * (1.3 - cong * .6); }
-    for (const od of game.orders.slice()) if (!od.gone && game.t >= od.expires && !(game.tut && game.shown && game.shown.includes(od))) takeAway(od);
+    for (const od of game.orders.slice()) if (!od.gone && game.t >= od.expires && !rivals.some(r => r.o === od) && !(game.tut && game.shown && game.shown.includes(od))) takeAway(od);
   }
   const o = game.stage === 'ceremony' ? null : game.order;
   if (!o) { rider.userData.carry.visible = false; scooter.userData.food.visible = false; }
@@ -2739,15 +3168,15 @@ function update(dt) {
     f.querySelector('.v').textContent = (cook ? Math.ceil(o.readyAt - game.t) + '초' : Math.round(o.temp) + '%') + (J.length > 1 ? ` · ${J.length}건` : '');
     const nf = false; updateNav(o, dt); navSecond(dt); // 배달 안내는 항상 유지
     if (!nf && game.stage === 'toRest') setObj(nearDoor(o.rest) ? 'F를 눌러 가게에 들어가세요' : game.riding && game.path.len < 14 ? '도착! 스쿠터에서 내려(F) 가게 앞으로 가세요' : `${o.rest.name}(으)로 가서 음식을 받으세요`);
-    if (!nf && game.stage === 'toCust') setObj(nearDoor(o.cust) ? 'F를 눌러 배달을 완료하세요' : !game.riding && game.path.len > 20 ? '스쿠터에 타고(F) 손님 집으로 가세요' : game.riding && game.path.len < 14 ? '도착! 내려서(F) 문 앞으로 가세요' : `${o.cust.name || '손님 집'}(으)로 배달하세요`);
+    if (!nf && game.stage === 'toCust') setObj(nearDoor(o.cust) ? 'F를 눌러 배달을 완료하세요' : !game.riding && !P.gearOn && game.path.len > 20 ? '스쿠터에 타고(F) 손님 집으로 가세요' : game.riding && game.path.len < 14 ? '도착! 내려서(F) 문 앞으로 가세요' : `${o.cust.name || '손님 집'}(으)로 배달하세요`);
   }
   if (!o && game.run && !game.run.over && game.stage !== 'ceremony' && !game.intro) {
     const tl = tasksLeft().filter(k => k !== 'snack' || game.hungerDone); // 간식 길은 '배고파요' 뒤에만
     if (ribbon2) ribbon2.visible = false;
     if (navFirst(dt)) game.navTask = true;
     else if (tl.length) { const k = tl.map(k => [k, odist(taskSpot(k))]).sort((a, b) => a[1] - b[1])[0][0], sp = taskSpot(k);
-      navTo(sp, 'task_' + k, k === 'snack' ? '간식' : '주유', k === 'snack' ? '#2fb36b' : '#e23b3b', `${sp.name} 도착`, dt);
-      if (game.run.delivered >= stageDef().goal) setObj(nearDoor(sp) ? `F를 눌러 ${sp.name}에 들어가세요` : `${TASK_NAME[k]}! 길안내를 따라가세요`); }
+      navTo(sp, 'task_' + k, k === 'snack' ? '간식' : k === 'gate' ? '게이트' : '주유', k === 'snack' ? '#2fb36b' : k === 'gate' ? '#ff3d6e' : '#e23b3b', `${sp.name} 도착`, dt);
+      if (game.run.delivered >= stageDef().goal) setObj(k === 'gate' ? `${taskName('gate')}! 스쿠터로 달려서 지나가세요` : nearDoor(sp) ? `F를 눌러 ${sp.name}에 들어가세요` : `${taskName(k)}! 길안내를 따라가세요`); }
     else if (game.navTask) hideNav();
     game.navTask = tl.length > 0;
   }
@@ -2800,9 +3229,11 @@ function syncModels(dt) {
     else if (game.act && game.act.k === 'mount') hu.play(game.act.t / game.act.d > .45 ? 'sit' : 'idle', .15);
     else if (game.act && game.act.k === 'dismount') hu.play(game.act.t / game.act.d > .5 ? 'idle' : 'sit', .15);
     else if (game.riding) hu.play('sit', .25);
-    else if (game.walk > 0) hu.play(game.run ? 'run' : 'walk', .2, game.run ? 1.1 : 1);
+    else if (game.walk > 0) { const gr = gearOf(); if (gr && gr.glide) hu.play('walk', .25, .55); else locoPlay(hero, game.wsp || 0); }
     else hu.play('idle', .3);
     hu.mixer.update(dt);
+    if (hu.cur === 'loco' && game.walk > 0 && !game.riding) legAmp(hero, hu.locoAmp);
+    if (!game.riding && !game.act && !game.crash && !game.intro && !game.ceremony) straightRun(hero, game.walk > 0);
   } else
   rider.visible = !(game.riding && tpRide) || !!game.ceremony;
   if (game.slide && !game.riding) scooter.rotation.z = game.slide.tilt || 0;
@@ -2824,6 +3255,7 @@ function syncModels(dt) {
     u.armL.rotation.x = u.carry.visible ? -1.3 : -s * .8; u.armR.rotation.x = u.carry.visible ? -1.3 : s * .8;
     u.head.position.y = 1.72 + Math.abs(Math.sin(game.walk)) * .04;
   }
+  if (!game.riding && !game.crash && gearOf()?.glide) { u.skLean = lerp(u.skLean || 0, Math.min(.22, (game.wsp || 0) / 70), Math.min(1, dt * 6)); rider.rotation.x = u.skLean; rider.position.y += Math.sin(game.walk) * .03; }
   if (hero && !game.crash) riderActs(hero, u, dt);
   if (hero) faceMove(hero, game.emo, dt);
   staff.userData.armR.rotation.z = game.dialog ? Math.sin(game.t * 8) * .5 + 2.5 : .12;
@@ -2924,7 +3356,9 @@ function drawMini() {
   const zoom = 1.6, sc = sz / (W + R) * zoom;
   const hd = game.head; mg.translate(sz / 2, sz / 2); mg.rotate(Math.PI + hd); mg.scale(-1, 1);
   mg.translate(-(game.pos.x + o) * sc, -(game.pos.z + o) * sc);
-  mg.fillStyle = '#58628a'; for (const b of city.blocks) mg.fillRect((b.x0 + o) * sc, (b.z0 + o) * sc, B * sc, B * sc);
+  if (city.gw) { mg.fillStyle = '#2f7fb8'; mg.fillRect((W + R / 2 + 22 + o) * sc, -400 * sc, 700 * sc, (W + 800) * sc); mg.fillStyle = '#ff3d6e'; mg.fillRect((W - R / 2 + o) * sc, o * sc, R * sc, W * sc); }
+  for (const b of city.blocks) { mg.fillStyle = b.open ? '#4f7a5a' : '#58628a'; mg.fillRect((b.x0 + o) * sc, (b.z0 + o) * sc, B * sc, B * sc); }
+  if (city.gw) { mg.fillStyle = '#ffffff'; for (const l of city.lots) if (l.dest) mg.fillRect((l.cx + o) * sc - 3, (l.cz + o) * sc - 3, 6, 6); }
   mg.fillStyle = '#ff7a59'; for (const r of city.rests) mg.fillRect((r.door.x + o) * sc - 4, (r.door.z + o) * sc - 4, 8, 8);
   const c = city.center; mg.fillStyle = '#ffd23f'; mg.fillRect((c.cx + o) * sc - 8, (c.cz + o) * sc - 8, 16, 16);
   if (game.order && game.path && game.stage !== 'ceremony') {
@@ -2933,6 +3367,8 @@ function drawMini() {
     const t = game.stage === 'toRest' ? game.order.rest.door : game.order.cust.door;
     mg.fillStyle = game.stage === 'toRest' ? '#ff5a36' : '#4b8bff'; mg.beginPath(); mg.arc((t.x + o) * sc, (t.z + o) * sc, 11, 0, 7); mg.fill();
   }
+  for (const g of city.gates || []) { mg.fillStyle = g.done ? '#2fe07a' : '#ff3d6e'; mg.fillRect((g.x + o) * sc - (g.vert ? 9 : 3), (g.z + o) * sc - (g.vert ? 3 : 9), g.vert ? 18 : 6, g.vert ? 6 : 18); }
+  for (const r of rivals) { mg.fillStyle = '#c77dff'; mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.beginPath(); mg.arc((r.pos.x + o) * sc, (r.pos.z + o) * sc, 7, 0, 7); mg.fill(); mg.stroke(); }
   if (!game.riding) { mg.fillStyle = '#fff'; mg.beginPath(); mg.arc((game.scooterPos.x + o) * sc, (game.scooterPos.z + o) * sc, 6, 0, 7); mg.fill(); }
   mg.restore();
   mg.save(); mg.translate(sz / 2, sz / 2);
@@ -2945,15 +3381,25 @@ function statBar(label, v) { return `<div class="stat"><span>${label}</span><div
 /* ============ v5: 캐릭터·스테이지·로비 ============ */
 // Tripo로 만든 리깅 캐릭터. need = 해금에 필요한 누적 별
 const CHARS = [
+  // v9.17 신규 캐릭터(사용자 요청): Tripo 갤러리 리깅 프리셋 + 기존 동작을 옮겨 심음(retarget). 새로 시작하면 이 넷 중에서 고른다.
+  { id: 'sol', file: 'c_vestboy', nu: true, en: 'SOL', ko: '은빛 솔', need: 0, col: '#6f8fd8', voice: 'Sadachbia', desc: '은빛 머리에 남색 조끼. 수줍지만 배달 약속은 꼭 지켜요.',
+    anim: { start: ['cheer', 'jump'], cere: ['dance_01', 'jump'], poses: ['laugh_01', 'wave', 'heart', 'cheer'] },
+    lines: { pick: '은빛 솔이야. 같이 달려 볼래?', start: '오늘도 따뜻할 때 배달해 보자!', cere: '배달 왔어요! 맛있게 드세요!', hit: '으앗… 조심했어야 했는데…', tap: ['머리 색이요? 원래 이래요.', '조끼 단추 하나 떨어질 뻔했어.', '오늘 바람 좋다!'] } },
+  { id: 'yuri', file: 'c_vestgirl', nu: true, en: 'YURI', ko: '달빛 유리', need: 0, col: '#8b9cff', voice: 'Despina', desc: '긴 은발에 남색 원피스. 차분하게, 그래도 제일 빠르게.',
+    anim: { start: ['cheer', 'jump'], cere: ['dance_01', 'jump'], poses: ['laugh_01', 'wave', 'heart', 'cheer'] },
+    lines: { pick: '유리예요. 길 잃을 걱정은 마세요.', start: '천천히, 그래도 제일 빠르게 가 볼게요.', cere: '따뜻할 때 드세요. 좋은 하루 되세요!', hit: '꺄… 치마 다 젖을 뻔했어요.', tap: ['머리 묶어 볼까 고민 중이에요.', '바닷가 배달이 제일 좋아요.', '오늘도 잘 부탁해요.'] } },
+  { id: 'jun', file: 'c_explorer', nu: true, en: 'JUN', ko: '탐험가 준', need: 0, col: '#c8955a', voice: 'Fenrir', desc: '트렌치코트와 중절모의 꼬마 탐험가. 지도에 없는 길도 찾아내요.',
+    anim: { start: ['cheer', 'jump'], cere: ['dance_01', 'jump'], poses: ['laugh_01', 'wave', 'heart', 'cheer'] },
+    lines: { pick: '탐험가 준! 모르는 길도 다 찾아낸다!', start: '출발! 오늘은 어떤 골목을 탐험할까?', cere: '임무 완수! 맛있게 드세요!', hit: '으악! 지도에 없던 길이었어!', tap: ['이 모자? 할아버지가 물려주신 거야.', '나침반만 있으면 어디든 간다!', '다음엔 산골 마을도 가 보자!'] } },
+  { id: 'hana', file: 'c_sailor', nu: true, en: 'HANA', ko: '교복 하나', need: 0, col: '#ff6b7d', voice: 'Laomedeia', desc: '빨간 스카프의 세일러 교복. 방과 후 배달은 하나가 1등!',
+    anim: { start: ['cheer', 'jump'], cere: ['dance_01', 'jump'], poses: ['laugh_01', 'wave', 'heart', 'cheer'] },
+    lines: { pick: '하나예요! 방과 후 배달은 제가 1등!', start: '수업 끝! 이제 배달하러 가자!', cere: '배달 완료! 맛있게 드세요~!', hit: '헉, 지각보다 더 큰일이야…', tap: ['리본 예쁘죠? 제가 직접 맸어요!', '숙제는… 배달 끝나고 할게요!', '오늘도 파이팅!'] } },
   { id: 'cat', file: 'c_cat', en: 'MIO', ko: '냥냥 미오', need: 0, col: '#ff7eb6', voice: 'Leda', desc: '고양이 귀 헬멧의 신입 에이스. 핑크 트윈테일이 바람에 휘날려요.',
     anim: { start: ['cheer', 'jump'], cere: ['dance_01', 'jump'], poses: ['laugh_01', 'jump', 'wave', 'cheer'] },
     lines: { pick: '미오랑 같이 달리자냥!', start: '오늘도 돈 많이 벌어보자냥! 화이팅!', cere: '배달 완료! 맛있게 드세요냥~', hit: '냐앗?! 교통사고 났다냥…', tap: ['간지러워냥!', '츄르 사 주면 더 빨리 달릴게냥.', '헬멧 귀엽지? 고양이 귀야!'] } },
   { id: 'bunny', file: 'c_bunny', en: 'HARU', ko: '토끼 하루', need: 3, col: '#4fb8ff', voice: 'Puck', desc: '토끼 귀 헬멧 소년. 골목길 지름길은 다 꿰고 있어요.',
     anim: { start: ['jump', 'clap'], cere: ['flip', 'jump'], poses: ['clap', 'fold_arms', 'jump', 'wave'] },
     lines: { pick: '골목길은 내가 제일 잘 알아!', start: '지름길로 간다! 야호!', cere: '깡총! 배달 완료!', hit: '으앗, 지름길이 아니었나 봐…', tap: ['당근 하나만 줄래?', '이거 진짜 귀 아니다? 헬멧이야!', '빨리 출발하자, 응?'] } },
-  { id: 'fox', file: 'c_fox', en: 'KOHAKU', ko: '여우 코하쿠', need: 6, col: '#ff7a2f', voice: 'Zephyr', desc: '레이싱 재킷의 여우 소녀. 꼬리가 속도계래요.',
-    anim: { start: ['warm_up'], cere: ['dance_03'], poses: ['fold_arms', 'laugh_02', 'wave', 'warm_up'] },
-    lines: { pick: '속도라면 나한테 맡겨!', start: '몸 다 풀었어. 최고 속도로 간다!', cere: '후훗, 이 정도는 식은 죽 먹기지!', hit: '말도 안 돼… 내가 사고를?!', tap: ['꼬리 만지지 마! …조금만이야.', '고글 멋있지?', '오늘도 내가 1등이야!'] } },
   { id: 'bear', file: 'c_bear', en: 'DUBU', ko: '곰돌 두부', need: 10, col: '#b0723f', voice: 'Algieba', desc: '곰 인형 옷을 입은 든든한 라이더. 넘어져도 푹신.',
     anim: { start: ['clap'], cere: ['hug', 'clap'], poses: ['standing_relax', 'scratch', 'wave', 'clap'] },
     lines: { pick: '천천히, 그래도 안전하게 갈게요.', start: '음… 오늘도 열심히 벌어볼까요? 짝짝짝!', cere: '따뜻할 때 드세요. 꼬옥 안아 드리고 싶어요.', hit: '아야야… 옷이 푹신해서 다행이에요…', tap: ['으음… 조금 졸려요.', '어디서 꿀 냄새 안 나요?', '푹신푹신하죠? 헤헤.'] } },
@@ -2985,22 +3431,47 @@ const STAGES = [
   { id: 8, en: 'KING OF EATS', ko: '왕중왕전', city: 'seoul', min: 18 * 60 + 30, day: 4, goal: 6, time: 600, traffic: 58, carSp: 1.4, peds: 2.3, stars: [C('temp', 70, '평균 온도 70% 이상'), C('grade', 'A', '모든 배달 A등급 이상')], tip: '최종 시험. 사고 없이 따끈하게!' },
 ];
 // 조리 시간을 2배로 늘린 만큼 제한 시간·시간 별 조건도 배달 1건당 8초씩 여유
-STAGES.forEach(s => { const add = 8 * s.goal; s.time += add; s.stars.forEach(c => { if (c.k === 'time') { c.v += add; c.t = `${c.v}초 안에 완료`; } }); });
+STAGES.forEach(s => { const add = 8 * s.goal + (GATE_DEF[s.id] ? 15 * GATE_DEF[s.id][0] : 0); s.time += add; s.stars.forEach(c => { if (c.k === 'time') { c.v += add; c.t = `${c.v}초 안에 완료`; } }); });
 const totalStars = () => Object.values(P.stars || {}).reduce((a, b) => a + b, 0);
 const stageOpen = id => id === 1 || (P.stars || {})[id - 1] > 0;
 const titleNow = () => TITLES.filter(t => totalStars() >= t.need).pop().t;
 function ensureP() {
   P.dia = P.dia || 0; P.items = P.items || {}; P.bag = P.bag || {}; P.fat = P.fat || { v: FAT_MAX, t: Date.now() }; P.items.rewind = P.items.rewind || 0;
   P.stars = P.stars || {}; P.best = P.best || {}; P.char = P.char || 'cat'; P.skin = P.skin || 'base';
+  // v9.19 여우 캐릭터 삭제(사용자 요청): 산 사람은 10만 골드 환불, 쓰던 사람·처음 고른 사람은 은빛 솔로
+  if (P.char === 'fox' || P.starter === 'fox' || (P.chars || []).includes('fox')) {
+    if (P.chars && P.chars.includes('fox') && P.starter !== 'fox') P.money = (P.money || 0) + CHAR_PRICE;
+    if (P.starter === 'fox') P.starter = 'sol';
+    P.chars = (P.chars || []).filter(x => x !== 'fox'); if (!P.chars.includes('sol') && (P.char === 'fox' || P.starter === 'sol')) P.chars.push('sol');
+    if (P.char === 'fox') P.char = 'sol';
+  }
   if (!CHARS.find(c => c.id === P.char)) P.char = 'cat';
   if (!P.chars) { P.chars = CHARS.filter(c => c.id === P.char || (P.stars && Object.values(P.stars).reduce((a, b) => a + b, 0) >= c.need && c.need > 0 && P.starter)).map(c => c.id); } // 예전에 별로 연 캐릭터는 그대로
-  P.look = P.look || { ...PRESETS[0].look }; P.boxes = P.boxes || {};
+  P.look = P.look || { ...PRESETS[0].look }; P.boxes = P.boxes || {}; P.gears = P.gears || {};
   P.home = P.home || { id: 'sauna', left: 5 }; P.homes = P.homes || { sauna: true };
 }
 
 /* --- 리깅 캐릭터 로딩/복제 --- */
 ASSETS.ch = {};
 const chLoading = {};
+// v9.12: 자동 리깅이 머리 정점을 어깨·팔 뼈에 묶어 둔 모델(여우가 심함) → 팔을 움직이면 머리가 따라 움직임.
+// 불러올 때 목 위 정점을 머리 뼈(목 근처는 목 뼈와 섞어서)에만 다시 묶는다. 손·아래팔 정점은 그대로.
+const FIX_SKIN = { c_bear: 1 };
+function fixHeadSkin(root) {
+  root.traverse(m => { if (!m.isSkinnedMesh) return;
+    const sk = m.skeleton, bn = sk.bones.map(b => b.name.replace(/^mixamorig:?/, '')), hi = bn.indexOf('Head'), ni = bn.indexOf('Neck'); if (hi < 0 || ni < 0) return;
+    const ny = new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[ni].clone().invert()).y, yH = ny + .02, yN = ny - .012;
+    const fore = new Set(bn.map((n, i) => /ForeArm|Hand/.test(n) ? i : -1).filter(i => i >= 0));
+    const g = m.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight; let n = 0;
+    const ai = bn.indexOf('LeftArm'), s2 = bn.indexOf('Spine2'), arm = new Set(bn.map((n, i) => /Shoulder|Arm|Hand/.test(n) ? i : -1).filter(i => i >= 0));
+    const fi = bn.indexOf('LeftForeArm'), ap = new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[ai].clone().invert()), fp = new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[fi].clone().invert()), aY = ap.y - .07, aX = Math.abs(fp.x) + .05;
+    for (let v = 0; v < P.count; v++) { const y = P.getY(v);
+      let fw = 0, aw = 0; for (let k = 0; k < 4; k++) { const j = SI.getComponent(v, k), w = SW.getComponent(v, k); if (fore.has(j)) fw += w; if (arm.has(j)) aw += w; } if (fw > .3) continue;
+      if (y > yN) { const t = y >= yH ? 1 : (y - yN) / (yH - yN); SI.setXYZW(v, hi, ni, 0, 0); SW.setXYZW(v, t, 1 - t, 0, 0); n++; }
+      else if (s2 >= 0 && aw > .05 && y < aY && Math.abs(P.getX(v)) < aX) { // 팔 아래로 늘어진 머리카락·옷: 팔 대신 몸통(위쪽은 머리와 섞음)
+        const t = clamp((y - (ny - .12)) / .12, 0, 1); SI.setXYZW(v, hi, s2, 0, 0); SW.setXYZW(v, t, 1 - t, 0, 0); n++; } }
+    SI.needsUpdate = SW.needsUpdate = true; });
+}
 async function loadChar(file) {
   if (ASSETS.ch[file]) return ASSETS.ch[file];
   if (!chLoading[file]) chLoading[file] = (async () => {
@@ -3011,6 +3482,7 @@ async function loadChar(file) {
       if (!gl) return null;
       gl.scene.traverse(m => { if (m.isMesh) { const mp = m.material.map; if (mp) mp.anisotropy = 4; // 햇살 받은 듯 항상 밝게: 텍스처 자체를 은은하게 발광
         m.material = new THREE.MeshLambertMaterial({ map: mp, color: m.material.color, emissive: 0xffffff, emissiveMap: mp || null, emissiveIntensity: mp ? .6 : 0 }); m.frustumCulled = false; } });
+      if (FIX_SKIN[file]) fixHeadSkin(gl.scene);
       const box = new THREE.Box3().setFromObject(gl.scene), h = box.max.y - box.min.y || 1;
       const clips = {};
       for (const a of gl.animations) { const n = a.name.toLowerCase(); clips[n] = a; if (n === 'wave_goodbye_01') clips.wave = a; if (n.startsWith('heart')) clips.heart = a; }
@@ -3020,6 +3492,55 @@ async function loadChar(file) {
   return chLoading[file];
 }
 const ONCE = new Set(['fall']);
+// v9.15 걷기 자세(사용자 요청): 걷기·달리기 클립을 속도에 따라 섞고, 발이 땅에서 미끄러지지 않게 재생 속도를 실제 이동 속도에 맞춘다.
+// 클립마다 '발이 땅을 디딜 때 뒤로 움직이는 속도'(= 그 클립이 원래 걷는 속도)를 한 번 재서 기억한다.
+function natSpeed(h, name) {
+  const u = h.userData, clip = u.acts[name] && u.acts[name].getClip(); if (!clip) return 4;
+  const c = SkeletonUtils.clone(h.children[0]); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0);
+  const mx = new THREE.AnimationMixer(c), a = mx.clipAction(clip); a.play();
+  const feet = []; c.traverse(o => { if (o.isBone && /(Left|Right)(Foot|ToeBase)$/.test(o.name.replace(/[^A-Za-z]/g, '')) && /Foot$/.test(o.name)) feet.push(o); });
+  if (feet.length < 2) return name === 'run' ? 6 : 2.5;
+  const n = 48, d = clip.duration, P = feet.map(() => []), v = new THREE.Vector3();
+  for (let i = 0; i <= n; i++) { mx.setTime(d * i / n); c.updateMatrixWorld(true); feet.forEach((f, k) => { f.getWorldPosition(v); P[k].push([v.y, v.z]); }); }
+  const sp = [];
+  P.forEach(arr => { const ys = arr.map(q => q[0]), lo = Math.min(...ys), hi = Math.max(...ys);
+    for (let i = 1; i < arr.length; i++) if (arr[i][0] < lo + (hi - lo) * .25) sp.push(Math.abs(arr[i][1] - arr[i - 1][1]) / (d / n)); });
+  mx.stopAllAction();
+  if (!sp.length) return name === 'run' ? 6 : 2.5;
+  sp.sort((x, y) => x - y); const med = sp[Math.floor(sp.length / 2)];
+  return clamp(med, name === 'run' ? 2.5 : 1, name === 'run' ? 14 : 7);
+}
+// 달리기 클립의 평균 자세(뼈별)를 구해 두고, 빠를수록 평균에서 벌어진 각도를 키워 보폭·팔 흔들기를 크게
+const AMP_BONES = ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg', 'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm'];
+function runMean(h) {
+  const u = h.userData; if (u.runMean !== undefined) return u.runMean;
+  const clip = u.acts.run && u.acts.run.getClip(); if (!clip) return (u.runMean = null);
+  const c = SkeletonUtils.clone(h.children[0]), mx = new THREE.AnimationMixer(c), a = mx.clipAction(clip); a.play();
+  const pick = root => { const m = {}; root.traverse(o => { if (o.isBone) { const n = o.name.replace(/[^A-Za-z]/g, '').replace(/^mixamorig/, ''); if (AMP_BONES.includes(n) && !m[n]) m[n] = o; } }); return m; };
+  const cb = pick(c), hb = pick(h.children[0]), acc = {};
+  for (let i = 0; i < 16; i++) { mx.setTime(clip.duration * i / 16); for (const n in cb) { const q = cb[n].quaternion; const s = acc[n] || (acc[n] = new THREE.Vector4()); const sg = s.lengthSq() && (s.x * q.x + s.y * q.y + s.z * q.z + s.w * q.w) < 0 ? -1 : 1; s.x += q.x * sg; s.y += q.y * sg; s.z += q.z * sg; s.w += q.w * sg; } }
+  mx.stopAllAction(); const out = [];
+  for (const n in acc) if (hb[n]) { const v = acc[n].normalize(); out.push([hb[n], new THREE.Quaternion(v.x, v.y, v.z, v.w)]); }
+  return (u.runMean = out.length ? out : null);
+}
+const _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion();
+function legAmp(h, amp) {
+  if (!(amp > 1.01)) return; const L = runMean(h); if (!L) return;
+  for (const [b, m] of L) { _aq.copy(m).invert().multiply(b.quaternion); if (_aq.w < 0) { _aq.x *= -1; _aq.y *= -1; _aq.z *= -1; _aq.w *= -1; } const ang = 2 * Math.acos(clamp(_aq.w, -1, 1)); if (ang < 1e-4) continue;
+    const sn = Math.sin(ang / 2), na = Math.min(ang * amp, ang + .9); _aq2.set(_aq.x / sn * Math.sin(na / 2), _aq.y / sn * Math.sin(na / 2), _aq.z / sn * Math.sin(na / 2), Math.cos(na / 2)); b.quaternion.copy(m).multiply(_aq2); }
+}
+function locoPlay(h, ws) {
+  const u = h.userData, A = u.acts;
+  if (!A.walk || !A.run) { u.play(A.run ? 'run' : 'walk', .2, 1); return; }
+  if (u.cur !== 'loco') { const prev = A[u.cur]; for (const n of ['walk', 'run']) { const a = A[n]; a.reset(); a.setLoop(THREE.LoopRepeat, Infinity); a.play(); if (prev && prev !== A.walk && prev !== A.run) a.fadeIn(.2); } if (prev && prev !== A.walk && prev !== A.run) prev.fadeOut(.2); u.cur = 'loco'; }
+  const k0 = clamp((ws - 3) / 4.5, 0, 1), k = k0 * k0 * (3 - 2 * k0); // 3 이하 걷기, 7.5 이상 달리기
+  A.walk.setEffectiveWeight(1 - k); A.run.setEffectiveWeight(Math.max(k, .0001));
+  // v9.16: 발 속도 맞추기(2.6배)는 다리가 허둥대 보여서, 사람 달리기 박자(초당 약 3걸음)에 맞춘 재생 속도 + 보폭 키우기(legAmp)
+  A.walk.timeScale = clamp(ws / 2.6, .8, 1.7); A.run.timeScale = clamp(.9 + (ws - 7) * .06, .9, 1.3);
+  u.locoAmp = 1 + k * clamp((ws - 6) / 6, 0, 1) * .55;
+  if (k > .02 && k < .98) A.run.time = A.walk.time / A.walk.getClip().duration * A.run.getClip().duration; // 섞일 때 발 박자 맞춤
+  u.locoK = k;
+}
 function makeHero(file, height = 2.1) {
   const src = ASSETS.ch[file]; if (!src) return null;
   const o = SkeletonUtils.clone(src.scene), w = new THREE.Group();
@@ -3032,6 +3553,7 @@ function makeHero(file, height = 2.1) {
     // once=true: 한 번만 재생하고 마지막 자세 유지(포즈·시작 동작)
     play(name, fade = .2, ts = 1, once = false) {
       const a = acts[name]; if (!a) return 0; if (this.cur === name && !once) { a.timeScale = ts; return a.getClip().duration; }
+      if (this.cur === 'loco') { for (const n of ['walk', 'run']) if (acts[n] && acts[n] !== a) acts[n].fadeOut(fade); }
       const prev = acts[this.cur]; a.reset(); a.timeScale = ts;
       if (once || ONCE.has(name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else a.setLoop(THREE.LoopRepeat, Infinity);
       a.play(); if (prev && prev !== a) a.crossFadeFrom(prev, fade, false); this.cur = name; return a.getClip().duration / ts;
@@ -3408,10 +3930,17 @@ const GOLD_IC = '<img class="gic" src="art/ui/gold.png" alt="골드">', DIA_IC =
 const goldTag = n => GOLD_IC + Math.round(n).toLocaleString('ko-KR');
 // 보온 박스: 배달 중 음식이 식는 속도를 줄여 줌(가격이 비쌀수록 더). 스쿠터 짐칸 겉모습도 바뀜
 const BOXES = [
-  { id: 'box1', n: '빨간 보온 가방', price: 150000, keep: .25, img: 'art/ui/box1.png', desc: '두툼한 보온 천 가방. 음식이 25% 덜 식고, 묶음배달 3건까지 실어요.' },
-  { id: 'box2', n: '알루미늄 보온 박스', price: 400000, keep: .45, img: 'art/ui/box2.png', desc: '온도계가 달린 단단한 박스. 음식이 45% 덜 식고, 묶음배달 4건까지 실어요.' },
-  { id: 'box3', n: '하이테크 온도 유지 박스', price: 900000, keep: .65, img: 'art/ui/box3.png', desc: '빛나는 단열 장치로 온기·냉기를 꽉! 음식이 65% 덜 식고, 묶음배달 5건까지 실어요.' },
+  { id: 'box1', n: '빨간 보온 가방', price: 105000, dia: 90, keep: .25, img: 'art/ui/box1.png', desc: '두툼한 보온 천 가방. 음식이 25% 덜 식고, 묶음배달 3건까지 실어요.' },
+  { id: 'box2', n: '알루미늄 보온 박스', price: 280000, dia: 240, keep: .45, img: 'art/ui/box2.png', desc: '온도계가 달린 단단한 박스. 음식이 45% 덜 식고, 묶음배달 4건까지 실어요.' },
+  { id: 'box3', n: '하이테크 온도 유지 박스', price: 630000, dia: 540, keep: .65, img: 'art/ui/box3.png', desc: '빛나는 단열 장치로 온기·냉기를 꽉! 음식이 65% 덜 식고, 묶음배달 5건까지 실어요.' },
 ];
+// 걷기 장비(사용자 요청 v9.13): 도심이 좁아 스쿠터 없이 걸어서도 빠르게 배달. sp = 걷기 최고 속도(맨발 7), glide = 관성(인라인)
+const GEARS = [
+  { id: 'shoe', n: '가벼운 러닝화', price: 30000, sp: 11, img: 'art/ui/kit/gear_shoe.png', desc: '걷기·달리기 속도 1.6배. 가까운 배달은 스쿠터 세워 두고 뛰어가요.' },
+  { id: 'skate', n: '번쩍 인라인', price: 90000, sp: 16, glide: true, img: 'art/ui/kit/gear_skate.png', desc: '속도 2.3배! 미끄러지듯 달려서 멈출 때 조금 밀려요. 좁은 골목 배달에 딱.' },
+];
+const gearOf = () => GEARS.find(g => g.id === P.gearOn) || null;
+const walkTop = () => (gearOf() || {}).sp || 7;
 const boxKeep = () => (BOXES.find(b => b.id === P.boxOn) || {}).keep || 0;
 // 다이아 충전: 30개 = 1,000원 기준, 많이 살수록 보너스. 아직 결제 연동이 없어 누르면 바로 지급(테스트)
 const DIA_PACKS = [
@@ -3435,26 +3964,44 @@ function renderShop() {
   const gold = SNACKS.filter(x => x.shop === true), dsn = SNACKS.filter(x => x.shop === 'dia');
   L.innerHTML = '<div class="subh">피로회복 (골드)</div>' + gold.map(it => { const left = buyLeft(it), out = left <= 0; return `<div class="shc${out ? ' out' : ''}"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.name || it.n)}</b><p>${esc(it.desc)}</p><small>오늘 남은 수량 ${Math.max(0, left)}/${it.daily} · 가방에 ${P.bag[it.id] || 0}개</small></div>
     <button class="gbtn ${out ? 'ghost' : P.money >= it.price ? 'red' : 'ghost'} gbuy" data-id="${it.id}">${out ? '품절' : goldTag(it.price)}</button></div>`; }).join('')
-    + '<div class="subh">보온 박스 (골드) · 음식이 덜 식어요</div>' + BOXES.map(it => { const own = P.boxes[it.id], on = P.boxOn === it.id; return `<div class="shc${on ? ' eq' : ''}"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.n)}</b><p>${esc(it.desc)}</p><small>${on ? '장착 중' : own ? '보유 중' : '스쿠터 짐칸 모양도 바뀌어요'}</small></div>
-    <button class="gbtn ${on ? 'ghost' : own ? 'blue' : P.money >= it.price ? 'red' : 'ghost'} bbuy" data-id="${it.id}">${on ? '빼기' : own ? '장착하기' : goldTag(it.price)}</button></div>`; }).join('')
+    + '<div class="subh">보온 박스 (골드·다이아) · 음식이 덜 식어요</div>' + BOXES.map(it => { const own = P.boxes[it.id], on = P.boxOn === it.id; return `<div class="shc${on ? ' eq' : ''}"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.n)}</b><p>${esc(it.desc)}</p><small>${on ? '장착 중' : own ? '보유 중' : '스쿠터 짐칸 모양도 바뀌어요'}</small></div>
+    ${own ? `<button class="gbtn ${on ? 'ghost' : 'blue'} bbuy" data-id="${it.id}">${on ? '빼기' : '장착하기'}</button>` : `<div class="bx2"><button class="gbtn ${P.money >= it.price ? 'red' : 'ghost'} bbuy" data-id="${it.id}">${goldTag(it.price)}</button><button class="gbtn ${P.dia >= it.dia ? 'blue' : 'ghost'} bbuy" data-id="${it.id}" data-c="dia">${DIA_IC}${it.dia}</button></div>`}</div>`; }).join('')
+    + '<div class="subh">걷기 장비 (골드) · 스쿠터 없이도 빠르게</div>' + GEARS.map(it => { const own = P.gears[it.id], on = P.gearOn === it.id; return `<div class="shc${on ? ' eq' : ''}"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.n)}</b><p>${esc(it.desc)}</p><small>${on ? '신는 중' : own ? '보유 중' : '스쿠터에서 내리면 자동으로 신어요'}</small></div>
+    <button class="gbtn ${on ? 'ghost' : own ? 'blue' : P.money >= it.price ? 'red' : 'ghost'} grbuy" data-id="${it.id}">${on ? '벗기' : own ? '신기' : goldTag(it.price)}</button></div>`; }).join('')
     + '<div class="subh">특수 아이템 (다이아)</div>' + dsn.map(it => `<div class="shc"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.n)}</b><p>${esc(it.desc)}</p><small>가방에 ${P.bag[it.id] || 0}개</small></div>
     <button class="gbtn ${P.dia >= it.dia ? 'red' : 'ghost'} dsbuy" data-id="${it.id}">${DIA_IC}${it.dia}</button></div>`).join('')
     + SHOP.map(it => `<div class="shc"><img src="${it.img}" alt=""><div class="tx"><b>${esc(it.name)}</b><p>${esc(it.desc)}</p><small>보유 ${P.items[it.id] || 0}개</small></div>
     <button class="gbtn ${P.dia >= it.price ? 'red' : 'ghost'} buy" data-id="${it.id}">${DIA_IC}${it.price}</button></div>`).join('');
   L.querySelectorAll('.buy').forEach(b => b.onclick = () => buyItem(b.dataset.id));
   L.querySelectorAll('.gbuy').forEach(b => b.onclick = () => buyGold(b.dataset.id, b));
-  L.querySelectorAll('.bbuy').forEach(b => b.onclick = () => buyBox(b.dataset.id, b));
+  L.querySelectorAll('.bbuy').forEach(b => b.onclick = () => buyBox(b.dataset.id, b, b.dataset.c === 'dia'));
+  L.querySelectorAll('.grbuy').forEach(b => b.onclick = () => buyGear(b.dataset.id, b));
   L.querySelectorAll('.dsbuy').forEach(b => b.onclick = () => buyDiaSnack(b.dataset.id));
 }
 document.querySelectorAll('#shTabs button').forEach(b => b.addEventListener('click', () => { shopTab = b.dataset.t; play('click_002', .5); renderShop(); $('#shList').scrollIntoView?.({ block: 'nearest' }); }));
-async function buyBox(id, b) {
+async function buyBox(id, b, dia) {
   const it = BOXES.find(x => x.id === id); ensureP();
   if (P.boxOn === id) { P.boxOn = null; save(); toastL(`${it.n}을(를) 뺐어요`); renderShop(); refreshScooter(); return; }
   if (P.boxes[id]) { P.boxOn = id; save(); play('confirmation_002', .6); toastL(`${it.n} 장착! 음식이 ${Math.round(it.keep * 100)}% 덜 식어요`); renderShop(); refreshScooter(); return; }
+  if (dia) { // v9.16 다이아로도 구매
+    if (P.dia < it.dia) { play('error_004'); keeperSay('dia'); toastL(`다이아가 ${it.dia - P.dia}개 모자라요. '다이아 충전' 탭에서 충전할 수 있어요`); return; }
+    if (!await modal({ title: '구매하시겠습니까?', body: `<img src="${it.img}" alt="" style="width:110px"><br><b>${esc(it.n)}</b><br>${esc(it.desc)}<br>${DIA_IC}${it.dia} <small>(보유 ${P.dia}개 → ${P.dia - it.dia}개)</small>`, ok: '구매!', icon: '' })) return;
+    P.dia -= it.dia; P.boxes[id] = true; P.boxOn = id; save(); play('confirmation_002'); keeperSay('buy');
+  } else {
   if (P.money < it.price) { play('error_004'); keeperSay('poor'); toastL(`${(it.price - P.money).toLocaleString('ko-KR')}골드 모자라요`); return; }
   if (!await modal({ title: '구매하시겠습니까?', body: `<img src="${it.img}" alt="" style="width:110px"><br><b>${esc(it.n)}</b><br>${esc(it.desc)}<br><span class="gtag">${goldTag(it.price)}</span><br><small>보유 ${goldTag(P.money)} → ${goldTag(P.money - it.price)}</small>`, ok: '구매!', icon: '' })) return;
   P.money -= it.price; P.boxes[id] = true; P.boxOn = id; save(); coinBurst(b, it.price); play('confirmation_002'); keeperSay('buy');
+  }
   toastL(`${it.n} 장착! 스쿠터 짐칸이 바뀌었어요`); renderShop(); renderLobby(); refreshScooter();
+}
+async function buyGear(id, b) {
+  const it = GEARS.find(x => x.id === id); ensureP();
+  if (P.gearOn === id) { P.gearOn = null; save(); toastL(`${it.n}을(를) 벗었어요`); renderShop(); return; }
+  if (P.gears[id]) { P.gearOn = id; save(); play('confirmation_002', .6); toastL(`${it.n} 신었어요! 걸어서도 빠르게 배달해요`); renderShop(); return; }
+  if (P.money < it.price) { play('error_004'); keeperSay('poor'); toastL(`${(it.price - P.money).toLocaleString('ko-KR')}골드 모자라요`); return; }
+  if (!await modal({ title: '구매하시겠습니까?', body: `<img src="${it.img}" alt="" style="width:110px"><br><b>${esc(it.n)}</b><br>${esc(it.desc)}<br><span class="gtag">${goldTag(it.price)}</span><br><small>보유 ${goldTag(P.money)} → ${goldTag(P.money - it.price)}</small>`, ok: '구매!', icon: '' })) return;
+  P.money -= it.price; P.gears[id] = true; P.gearOn = id; save(); coinBurst(b, it.price); play('confirmation_002'); keeperSay('buy');
+  toastL(`${it.n} 신었어요! 스쿠터에서 내리면 빠르게 달려요`); renderShop(); renderLobby();
 }
 function refreshScooter() { // 차고 미리보기·다음 스테이지 스쿠터에 박스 반영
   if (pv.show && pv.show.scoot) rebuildPreview();
@@ -3496,14 +4043,15 @@ function renderEstate(L) {
   const cur = homeOf(), H = P.home;
   L.innerHTML = `<div class="diaHero est"><img src="art/ui/ic_home.png" alt=""><div><b>부동산</b><p>지금 사는 곳: <em>${esc(cur.n)}</em></p><small>${H.owe ? '숙박비가 밀렸어요! 내기 전까지는 쉬어도 피로도가 빨리 안 차요.' : `월세 남은 게임 ${H.left}/${RENT_GAMES} · ${RENT_GAMES}게임마다 자동으로 내요`}</small></div></div>`
     + `<div class="shc bills"><div class="tx"><b>나가는 돈 (${RENT_GAMES}게임마다)</b><p>월세 ${goldTagT(cur.rent)} · 스쿠터 보험료 ${goldTagT(upkeepOf()[0])} · 정비비 ${goldTagT(upkeepOf()[1])}</p><small>휴대폰 요금은 하루마다 나눠서 · 배달료에서 세금 3.3% 원천징수${P.debt > 0 ? ` · 남은 빚 ${goldTagT(P.debt)}` : ''}</small></div></div>`
-    + HOMES.map(h => { const on = h.id === cur.id; return `<div class="shc estc${on ? ' eq' : ''}"><img class="room" src="${h.img}" alt=""><div class="tx"><b>${esc(h.n)}</b><p>${esc(h.desc)}</p><small>${RENT_GAMES}게임당 ${goldTagT(h.rent)}</small></div>
-    <button class="gbtn ${on ? (H.owe ? 'red' : 'ghost') : P.money >= h.rent ? 'red' : 'ghost'} ebuy" data-id="${h.id}">${on ? (H.owe ? '밀린 숙박비 내기 ' + goldTag(h.rent) : '사는 중') : '이사하기 ' + goldTag(h.rent)}</button></div>`; }).join('')
+    + HOMES.map(h => { const on = h.id === cur.id, lock = h.ch2 && !freeOpen() && !on; return `<div class="shc estc${on ? ' eq' : ''}${lock ? ' lock' : ''}">${h.ch2 ? `<i class="rib${h.prem ? ' prem' : ''}">${h.prem ? '프리미엄 오션뷰' : '오션뷰'}</i>` : ''}<img class="room" src="${h.img}" alt=""><div class="tx"><b>${esc(h.n)}</b><p>${esc(h.desc)}</p><small>${RENT_GAMES}게임당 ${goldTagT(h.rent)}</small></div>
+    ${lock ? '<button class="gbtn ghost" disabled>🔒 1장 클리어</button>' : `<button class="gbtn ${on ? (H.owe ? 'red' : 'ghost') : P.money >= h.rent ? 'red' : 'ghost'} ebuy" data-id="${h.id}">${on ? (H.owe ? '밀린 숙박비 내기 ' + goldTag(h.rent) : '사는 중') : '이사하기 ' + goldTag(h.rent)}</button>`}</div>`; }).join('')
     + `<div class="shc soon"><div class="ph2">?</div><div class="tx"><b>친구 초대하기</b><p>원룸에 친구가 놀러 올 수 있어요. 추후 업데이트 예정!</p></div></div>`;
   L.querySelectorAll('.ebuy').forEach(b => b.onclick = () => moveHome(b.dataset.id, b));
 }
 async function moveHome(id, b) {
   const h = HOMES.find(x => x.id === id), cur = homeOf(); ensureP();
   if (id === cur.id && !P.home.owe) return;
+  if (h.ch2 && !freeOpen() && id !== cur.id) { toastL('챕터1을 모두 클리어하면 이사할 수 있어요'); return; }
   if (P.money < h.rent) { play('error_004'); keeperSay('poor'); toastL(`${(h.rent - P.money).toLocaleString('ko-KR')}골드 모자라요`); return; }
   const pay = id === cur.id;
   if (!await modal({ title: pay ? '밀린 숙박비를 낼까요?' : `${h.n}(으)로 이사할까요?`, body: `<img src="${h.img}" alt="" style="width:150px;border-radius:12px"><br>${RENT_GAMES}게임 치 월세 <span class="gtag">${goldTag(h.rent)}</span>를 먼저 내요<br><small>보유 ${goldTag(P.money)} → ${goldTag(P.money - h.rent)}${!pay && P.home.left > 0 ? `<br>지금 집에 남은 ${P.home.left}게임은 사라져요` : ''}</small>`, ok: pay ? '내기' : '이사!', icon: '' })) return;
@@ -3612,7 +4160,7 @@ function tickRewind(dt) {
   game.rewind = null; game.invul = 2.5; document.body.classList.remove('rewinding'); $('#rwclock').classList.remove('on');
   if (isTouch()) $('#touch').classList.remove('hide');
   if (game.order) $('#food').classList.remove('hide');
-  cam.yaw = game.head; cam.yawOff = 0; bgm('game');
+  cam.yaw = game.head; cam.yawOff = 0; bgm(city && city.gw ? 'game2' : 'game');
   play('maximize_006', 1); hype('다시 출발!', 'go'); highlight('rewind', '시간을 되감고 다시 출발', .3);
   const f = $('#rwfx'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
 }
@@ -3634,11 +4182,13 @@ function rewardRoad() {
 function starStr(n) { return [0, 1, 2].map(i => i < n ? '★' : '<span class="off">★</span>').join(''); }
 const STCOL = ['#ff5a36', '#ff7eb6', '#2f8bff', '#7c5cff', '#18a058', '#ff9a1f', '#e0218a', '#c79a00'];
 function renderStages() {
-  setTimeout(() => { const c = $('#ch2Card'); if (c) c.onclick = () => { play('glass_002', .7); toastL('CHAPTER 2는 2027년에 공개돼요. 조금만 기다려 주세요!'); }; });
+  setTimeout(() => { const c = $('#ch2Card'); if (c) c.onclick = () => { play('glass_002', .7); startStage(FREE_ID, true); }; });
   $('#stList').innerHTML = STAGES.map((s, i) => { const open = stageOpen(s.id), st = P.stars[s.id] || 0, cty = CITIES.find(c => c.id === s.city).name;
     return `<button class="stc${open ? '' : ' lock'}" data-id="${s.id}" style="background:linear-gradient(135deg,${STCOL[i]},${STCOL[i]}aa 60%,#18213f);animation-delay:${i * .04}s"><div class="sr">${starStr(st)}</div><div class="n">${String(s.id).padStart(2, '0')}</div><div class="nm">${esc(s.ko)}</div><div class="ms">배달 ${s.goal}건 · 제한 ${Math.floor(s.time / 60)}분${s.time % 60 ? ' ' + s.time % 60 + '초' : ''}${stageTasks(s.id).length ? ' · ' + stageTasks(s.id).map(k => k === 'snack' ? '간식' : '주유').join('·') : ''}</div><div class="cost">${costTag(s.id)}</div><span class="tag">${cty} ${String(Math.floor(s.min / 60)).padStart(2, '0')}:${String(s.min % 60).padStart(2, '0')}</span></button>`; }).join('');
-  if (P.ending) $('#stList').insertAdjacentHTML('beforeend', `<button class="stc ch2" id="ch2Card"><div class="n">CH.2</div><div class="nm">다음 챕터</div><div class="ms">새 도시 · 새 라이더 · 새 배달</div><span class="tag">2027년 공개</span></button>`);
-  $('#stList').querySelectorAll('.stc:not(.ch2)').forEach(b => b.onclick = () => { const id = +b.dataset.id; if (!stageOpen(id)) { play('error_004'); toastL('앞 스테이지를 먼저 깨 주세요'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; } startStage(id); });
+  { const op = freeOpen(); $('#stList').insertAdjacentHTML('beforeend', `<button class="stc free${op ? '' : ' lock'}" id="freeCard"><div class="n">외전</div><div class="nm">${esc(FREE.ko)}</div><div class="ms">미션 없이 자유롭게 콜 잡고 돈 벌기${op && P.freeBest ? ` · 최고 ${Math.round(P.freeBest).toLocaleString('ko-KR')}골드` : ''}</div><span class="tag">${op ? '무한 모드' : '1장 다 깨면 열려요'}</span></button>`);
+    setTimeout(() => { const f = $('#freeCard'); if (f) f.onclick = () => { if (!freeOpen()) { play('error_004'); toastL('STAGE 1~8을 모두 깨면 열려요'); f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); return; } startStage(FREE_ID); }; }); }
+  $('#stList').insertAdjacentHTML('beforeend', `<button class="stc ch2" id="ch2Card"><div class="n">CH.2</div><div class="nm">강원 미리보기</div><div class="ms">작은 시장 · 해변 아파트 단지 · 산골 할머니 댁 · 먼 배달은 질주 콜 +40%</div><span class="tag">미리보기 · 정식 공개 2027년</span></button>`); // v9.14: 맵 미리보기는 누구나
+  $('#stList').querySelectorAll('.stc:not(.ch2):not(.free)').forEach(b => b.onclick = () => { const id = +b.dataset.id; if (!stageOpen(id)) { play('error_004'); toastL('앞 스테이지를 먼저 깨 주세요'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); return; } startStage(id); });
 }
 function toastL(m) { const t = $('#toast'); document.body.appendChild(t); t.textContent = m; t.classList.remove('on'); void t.offsetWidth; t.classList.add('on'); clearTimeout(toastL.h); toastL.h = setTimeout(() => t.classList.remove('on'), 1800); t.style.zIndex = 90; t.style.position = 'fixed'; }
 
@@ -3720,7 +4270,7 @@ const CREDIT_ROLL = [
   ['식기 전에 배달하라!', '배달의 잇츠 타이쿤 · CHAPTER 1'],
   ['3D 캐릭터·차량·건물', 'Tripo AI'], ['3D 소품', 'Kenney City Kit · Racing Kit (CC0)'],
   ['텍스처·로고·아이콘', 'Google Gemini'], ['캐릭터 음성', 'Google Gemini TTS'], ['효과음', 'Kenney (CC0)'],
-  ['로비 음악', '"Apple Cider" — Zane Little Music (CC0)'], ['게임 음악', '"Funky Sidewalk Antics" — Eric Matyas, soundimage.org (CC-BY 3.0)'],
+  ['새 캐릭터 3D', '솔·유리 nexustide400 · 준 jlee727 · 하나 giryu (Tripo 커뮤니티)'], ['로비 음악', '"Apple Cider" — Zane Little Music (CC0)'], ['게임 음악', '"Funky Sidewalk Antics" — Eric Matyas, soundimage.org (CC-BY 3.0)'], ['강원 로비 음악', '"Hush Hamlet" — Zane Little Music (CC0)'], ['강원 게임 음악', '"Happy Ukulele Island Surfing Theme" — Tarush Singhal (CC0)'],
   ['징글', '"Cozy Puzzle Jingle & Result" — MintoDog (CC0)'], ['영문 폰트', 'Climate Crisis (SIL OFL 1.1)'], ['한글 폰트', 'HS활공굴림 · 떡상체'],
   ['엔진', 'three.js'], ['코드', 'Claude'],
 ];
@@ -3771,8 +4321,8 @@ $('#lSound').onclick = () => openSettings();
 async function openSettings() {
   initAudio(); play('click_002', .5);
   const row = (k, n, ic) => `<label class="volr"><img src="${ic}" alt=""><span>${n}</span><input type="range" min="0" max="100" step="5" value="${Math.round(VOL[k] * 100)}" data-k="${k}"><b>${Math.round(VOL[k] * 100)}</b></label>`;
-  const pr = modal({ title: '설정', body: `<div class="setp">${row('bgm', '배경음악', 'art/ui/kit/ic_snd.png')}${row('sfx', '효과음 · 목소리', 'art/ui/ph/msg.png')}${isCoarse ? `<label class="volr"><img src="art/ui/kit/ic_uturn.png" alt=""><span>코너링 보조</span><input type="checkbox" id="setAssist"${P.assist !== false ? ' checked' : ''} style="width:26px;height:26px"><b></b></label>` : ''}<label class="volr"><img src="art/ui/kit/ic_set.png" alt=""><span>화질</span><select id="setGfx" style="font-size:14px;border-radius:8px;padding:2px 6px"><option value="auto"${(P.gfx || 'auto') === 'auto' ? ' selected' : ''}>자동</option><option value="high"${P.gfx === 'high' ? ' selected' : ''}>고화질</option><option value="save"${P.gfx === 'save' ? ' selected' : ''}>절약</option></select><b></b></label><div class="row" style="margin-top:8px;gap:6px;justify-content:center"><button class="gbtn blue" id="setExp" style="font-size:13px"><img src="art/ui/kit/ic_home.png" alt="" style="width:20px;vertical-align:middle"> 기록 내보내기</button><button class="gbtn" id="setImp" style="font-size:13px"><img src="art/ui/kit/ic_restart.png" alt="" style="width:20px;vertical-align:middle"> 기록 불러오기</button></div><small>볼륨은 이 기기에 저장돼요${isCoarse ? ' · 코너링 보조: 조이스틱을 옆으로 밀면 다음 길로 알아서 90° 꺾어요' : ''}</small></div>`, ok: '확인', cancel: null, icon: '<img src="art/ui/ph/set.png" alt="" style="width:64px">' });
-  setTimeout(() => { document.querySelectorAll('.setp input[type=range]').forEach(i => { i.oninput = () => { VOL[i.dataset.k] = i.value / 100; i.nextElementSibling.textContent = i.value; soundOn = true; applyVol(); }; i.onchange = () => { if (i.dataset.k === 'sfx') play('confirmation_001', .8); }; }); $('#setGfx') && ($('#setGfx').onchange = e => { P.gfx = e.target.value; if (P.gfx === 'auto') { P.gfxLv = 2; GFX.lv = -1; } save(); play('click_002', .5); }); $('#setExp') && ($('#setExp').onclick = e => { e.stopPropagation(); exportSave(); }); $('#setImp') && ($('#setImp').onclick = e => { e.stopPropagation(); importSave(); }); const as = $('#setAssist'); if (as) as.onchange = () => { P.assist = as.checked; save(); play('click_002', .5); }; }, 30);
+  const pr = modal({ title: '설정', body: `<div class="setp">${row('bgm', '배경음악', 'art/ui/kit/ic_snd.png')}${row('sfx', '효과음 · 목소리', 'art/ui/ph/msg.png')}${isCoarse ? `<label class="volr"><img src="art/ui/kit/ic_uturn.png" alt=""><span>코너링 보조</span><input type="checkbox" id="setAssist"${P.assist !== false ? ' checked' : ''} style="width:26px;height:26px"><b></b></label><label class="volr"><img src="art/ui/kit/ic_gas.png" alt=""><span>스쿠터 조작</span><select id="setCtl" style="font-size:14px;border-radius:8px;padding:2px 6px"><option value="btn"${P.ctlMode !== 'stick' ? ' selected' : ''}>버튼(◀▶ + 페달)</option><option value="stick"${P.ctlMode === 'stick' ? ' selected' : ''}>조이스틱</option></select><b></b></label>` : ''}<label class="volr"><img src="art/ui/kit/ic_home.png" alt=""><span>로비 테마</span><select id="setTheme" style="font-size:14px;border-radius:8px;padding:2px 6px"><option value="auto"${(P.theme || 'auto') === 'auto' ? ' selected' : ''}>자동</option><option value="city"${P.theme === 'city' ? ' selected' : ''}>도시(보라)</option><option value="country"${P.theme === 'country' ? ' selected' : ''}>시골(강원)</option></select><b></b></label><label class="volr"><img src="art/ui/kit/ic_set.png" alt=""><span>화질</span><select id="setGfx" style="font-size:14px;border-radius:8px;padding:2px 6px"><option value="auto"${(P.gfx || 'auto') === 'auto' ? ' selected' : ''}>자동</option><option value="high"${P.gfx === 'high' ? ' selected' : ''}>고화질</option><option value="save"${P.gfx === 'save' ? ' selected' : ''}>절약</option></select><b></b></label><div class="row" style="margin-top:8px;gap:6px;justify-content:center"><button class="gbtn blue" id="setExp" style="font-size:13px"><img src="art/ui/kit/ic_home.png" alt="" style="width:20px;vertical-align:middle"> 기록 내보내기</button><button class="gbtn" id="setImp" style="font-size:13px"><img src="art/ui/kit/ic_restart.png" alt="" style="width:20px;vertical-align:middle"> 기록 불러오기</button></div><small>볼륨은 이 기기에 저장돼요 · 로비 테마 자동: 챕터2(강원)에 들어서면 시골 분위기 색·음악${isCoarse ? ' · 코너링 보조: 교차로에서 ◀▶(또는 조이스틱 옆)으로 다음 길로 알아서 90° 꺾어요' : ''}</small></div>`, ok: '확인', cancel: null, icon: '<img src="art/ui/ph/set.png" alt="" style="width:64px">' });
+  setTimeout(() => { document.querySelectorAll('.setp input[type=range]').forEach(i => { i.oninput = () => { VOL[i.dataset.k] = i.value / 100; i.nextElementSibling.textContent = i.value; soundOn = true; applyVol(); }; i.onchange = () => { if (i.dataset.k === 'sfx') play('confirmation_001', .8); }; }); $('#setTheme') && ($('#setTheme').onchange = e => { P.theme = e.target.value; save(); applyTheme(); if (game.mode !== 'play') bgm('lobby'); }); $('#setGfx') && ($('#setGfx').onchange = e => { P.gfx = e.target.value; if (P.gfx === 'auto') { P.gfxLv = 2; GFX.lv = -1; } save(); play('click_002', .5); }); $('#setExp') && ($('#setExp').onclick = e => { e.stopPropagation(); exportSave(); }); $('#setImp') && ($('#setImp').onclick = e => { e.stopPropagation(); importSave(); }); const as = $('#setAssist'); if (as) as.onchange = () => { P.assist = as.checked; save(); play('click_002', .5); }; const sc2 = $('#setCtl'); if (sc2) sc2.onchange = () => { P.ctlMode = sc2.value; P.ctlTut = false; game.ctl = null; save(); play('click_002', .5); }; }, 30);
   await pr;
 }
 
@@ -3804,13 +4354,13 @@ async function importSave() {
 }
 
 /* --- 처음 시작: 캐릭터 고르기 --- */
-let pickSel = 'cat';
+let pickSel = 'sol';
 function openPick() {
   game.mode = 'lobby'; bgm('lobby');
   ['#title', '#lobby'].forEach(s => $(s).classList.add('hide')); $('#pick').classList.remove('hide'); initPreview();
   const draw = () => {
     const c = charOf(pickSel);
-    $('#pkList').innerHTML = CHARS.map(x => `<button class="chc${x.id === pickSel ? ' on' : ''}" data-id="${x.id}" style="background:linear-gradient(180deg,${x.col}88,${x.col}22)"><img src="${thumbs[x.id]}" alt=""><span class="en">${x.en}</span><small>${esc(x.ko)}</small></button>`).join('');
+    $('#pkList').innerHTML = CHARS.filter(x => x.nu).map(x => `<button class="chc${x.id === pickSel ? ' on' : ''}" data-id="${x.id}" style="background:linear-gradient(180deg,${x.col}88,${x.col}22)"><img src="${thumbs[x.id]}" alt=""><span class="en">${x.en}</span><small>${esc(x.ko)}</small></button>`).join('');
     $('#pkInfo').innerHTML = `<div class="en big" style="color:${c.col}">${c.en}</div><b>${esc(c.ko)}</b><p>${esc(c.desc)}</p>`;
     $('#pkList').querySelectorAll('.chc').forEach(b => b.onclick = () => { if (pickSel === b.dataset.id) return tapChar(); pickSel = b.dataset.id; play('click_002', .6); draw(); mountPv($('#pick .pvHost'), { ch: pickSel }); setTimeout(() => { poseOnce('tap'); charSay('pick', { c: charOf(pickSel) }); }, 350); });
   };
@@ -3824,26 +4374,93 @@ function openPick() {
 }
 
 /* --- 스테이지 진행 --- */
-function stageDef() { return game.run && STAGES.find(s => s.id === game.run.id); }
-async function startStage(id) {
+function stageDef() { return game.run && (game.run.id === FREE_ID ? FREE : STAGES.find(s => s.id === game.run.id)); }
+/* v9.11 외전 '프리랜서 라이더': 1장(8스테이지)을 다 깨면 열리는 무한 배달 모드.
+   미션·시간 제한 없이 콜을 잡아 돈을 번다. 시간이 지나면 피로도·배고픔·월세·보험·정비비가 나가고, 사고는 실패 대신 벌금. */
+const FREE_ID = 99;
+const FREE = { id: FREE_ID, free: true, en: 'FREELANCER', ko: '프리랜서 라이더', city: 'seoul', min: 12 * 60, day: 3, goal: Infinity, time: Infinity, traffic: 40, carSp: 1.25, peds: 1.8, stars: [] };
+const FREE_T = { fat: 120, hunger: 420, bill: 480 }; // 피로도 2분에 1 · 7분마다 배고픔 · 8분 = 1게임(월세·보험·정비 차감 단위)
+const FREE_FINE = { ped: 30000, car: 20000, obstacle: 5000 };
+const freeOpen = () => STAGES.every(s => (P.stars || {})[s.id] > 0);
+function freeTick(dt) {
+  const r = game.run; if (!r || r.over) return;
+  const e = $('#mTime'); e.textContent = `${Math.floor(r.t / 60)}:${String(Math.floor(r.t % 60)).padStart(2, '0')}`; e.classList.remove('warn');
+  if ((freeTick.k = (freeTick.k || 0) + dt) > .5) { freeTick.k = 0; renderGoals(); }
+  if (game.ceremony || game.intro || game.dialog || game.inside || game.accident || game.hunger) return;
+  if (r.t >= r.nextFat) { r.nextFat += FREE_T.fat; regenFat(); P.fat.v = Math.max(0, P.fat.v - 1); save(); renderGoals(); if (P.fat.v < 1) { freeNoFat(); return; } if (P.fat.v <= 3) toast(`피로도가 ${Math.floor(P.fat.v)} 남았어요`); }
+  if (!r.hungry && r.t >= r.nextHunger) { r.hungry = true; game.hungerDone = false; game.hungerArm = 0; renderGoals(); }
+  if (r.t >= r.nextBill) { r.nextBill += FREE_T.bill; useRentGame(); save(); freeBills(); }
+}
+async function freeBills() {
+  if (!(P.home.left <= 0 || P.home.owe || (P.bills && P.bills.left <= 0))) return;
+  game.paused = true; try { await checkRent(); await checkBills(); } catch (e) {} game.paused = false; last = performance.now();
+}
+function freeFine(kind, why) {
+  const r = game.run; if (game.t - (r.lastFine ?? -9) < 2) return; r.lastFine = game.t;
+  const fine = FREE_FINE[kind] || 10000, pay = Math.min(fine, Math.max(0, P.money));
+  P.money -= pay; P.debt = (P.debt || 0) + (fine - pay); r.fines += fine; r.bumps++; if (game.order) game.order.bumps++; save(); renderGoals();
+  game.invul = Math.max(game.invul || 0, 3); game.shake = Math.max(game.shake || 0, .6); game.phoneOpen = false; $('#phone').classList.remove('on'); document.body.classList.remove('phoneOn');
+  play('drop_002', 1); play('error_004', .9); const fl = $('#hurt'); if (fl) { fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on'); }
+  const b = $('#accB'); b.innerHTML = `<b class="hype">사고! 벌금 -${fine.toLocaleString('ko-KR')}골드</b><small>${esc(why)}${fine > pay ? ' · 모자란 돈은 다음 배달료에서 빠져요' : ''}</small>`; b.className = 'on';
+  clearTimeout(freeFine.h); freeFine.h = setTimeout(() => { b.className = ''; }, 2600); setTimeout(() => charSay('hit'), 400);
+}
+// 피로도가 바닥나면: 가방 간식 · 아르기닌(다이아) · 피드백으로 충전하거나, 오늘 영업을 마치고 로비로
+async function freeNoFat() {
+  const r = game.run; if (!r || r.over) return;
+  game.paused = true; play('error_004', .6);
+  for (;;) {
+    regenFat(); if (P.fat.v >= 1) break;
+    const opts = [];
+    for (const id of Object.keys(P.bag || {})) { const sn = snackOf(id); if (sn && P.bag[id] > 0) opts.push({ k: 'bag', id, t: `${sn.n} 먹기 (+${sn.f}) ×${P.bag[id]}` }); }
+    if ((P.dia || 0) >= 35) opts.push({ k: 'arg', t: '아르기닌 마시기 💎35 (+30)' });
+    if (fbLeft()) opts.push({ k: 'fb', t: '피드백 보내고 풀 충전' });
+    if (!opts.length) { await modal({ title: '피로도가 바닥났어요', body: '충전할 간식이나 다이아가 없어요.<br>오늘 영업은 여기까지! 로비로 돌아가요.', ok: '확인', cancel: null }); break; }
+    const pick = await new Promise(res => {
+      const m = document.createElement('div'); m.className = 'modal';
+      m.innerHTML = `<div class="mbox"><h3>피로도가 바닥났어요</h3><div class="mb">충전하고 계속 달릴까요?</div><div class="col">${opts.map((o, i) => `<button class="gbtn blue" data-i="${i}">${esc(o.t)}</button>`).join('')}<button class="gbtn ghost" data-i="-1">오늘은 그만 (로비로)</button></div></div>`;
+      document.body.appendChild(m); play('maximize_006', .5);
+      m.querySelectorAll('button').forEach(bt => bt.onclick = e => { e.stopPropagation(); m.classList.add('out'); setTimeout(() => m.remove(), 260); res(+bt.dataset.i); });
+    });
+    if (pick < 0) break;
+    const o = opts[pick];
+    if (o.k === 'bag') { P.bag[o.id]--; save(); eatSnack(o.id, 'game'); }
+    else if (o.k === 'arg') { P.dia -= 35; save(); eatSnack('arginine', 'game'); }
+    else if (o.k === 'fb') { await sendFeedback(); }
+  }
+  regenFat(); game.paused = false; last = performance.now();
+  if (P.fat.v < 1) freeEnd('피로도가 바닥났어요'); else { r.nextFat = r.t + FREE_T.fat; renderGoals(); toast('충전 완료! 다시 달려요'); }
+}
+function freeEnd(why) {
+  const r = game.run; if (!r || r.over) return; if (game.inside) closeInside(); r.over = true; game.mode = 'end'; game.paused = false;
+  const net = Math.round(r.earn - r.fines), best = Math.max(P.freeBest || 0, net), isBest = net > (P.freeBest || 0) && r.delivered > 0; P.freeBest = best; save();
+  const won2 = n => Math.round(n).toLocaleString('ko-KR');
+  endScreen(`<div><div class="t">오늘 영업 끝!</div><div class="why">${esc(why)}</div>
+    <div class="conds"><div><span>일한 시간</span><span>${Math.floor(r.t / 60)}분 ${Math.floor(r.t % 60)}초</span></div><div><span>배달</span><span>${r.delivered}건</span></div><div><span>번 돈(세금 뺀 뒤)</span><span class="y">+${won2(r.earn)}</span></div>${r.fines ? `<div><span>사고 벌금</span><span class="n">-${won2(r.fines)}</span></div>` : ''}<div><span>순수익</span><span class="${net >= 0 ? 'y' : 'n'}">${net >= 0 ? '+' : ''}${won2(net)}${isBest ? ' · 최고 기록!' : ''}</span></div></div>
+    <div class="row"><button class="gbtn red" id="eLobby">로비로</button></div></div>`);
+  play('confirmation_002', .5); jingle('win'); bgm(null);
+  $('#eLobby').onclick = () => { $('#eLobby').disabled = true; openLobby(); };
+  hideNav(); $('#food').classList.add('hide'); $('#result').classList.add('hide');
+}
+async function startStage(id, gw) { game.wv = null;
   setInGame(true); wantLandscape();
   await bootP; // 메인 화면은 2D라 도시는 뒤에서 만든다: 다 될 때까지 기다림
-  const s = STAGES.find(x => x.id === id); initAudio(); ensureP(); regenFat(); sayBox.t = 0; if (sayBox.el) sayBox.el.className = '';
-  const cost = stageCost(id);
+  if (id === FREE_ID) { const cs = ['seoul', 'suwon', 'cheongju', 'gwangju']; FREE.city = gw ? 'gangwon' : cs[Math.floor(Math.random() * cs.length)]; FREE.min = gw ? [10 * 60, 16 * 60 + 30][Math.floor(Math.random() * 2)] : [11 * 60 + 30, 13 * 60, 18 * 60, 21 * 60][Math.floor(Math.random() * 4)]; FREE.ko = gw ? '강원 미리보기' : '프리랜서 라이더'; FREE.en = gw ? 'GANGWON PREVIEW' : 'FREELANCER'; FREE.traffic = gw ? 26 : 40; FREE.peds = gw ? 1.4 : 1.8; }
+  const s = id === FREE_ID ? FREE : STAGES.find(x => x.id === id); initAudio(); ensureP(); regenFat(); sayBox.t = 0; if (sayBox.el) sayBox.el.className = '';
+  const cost = id === FREE_ID ? 1 : stageCost(id);
   if (P.fat.v < cost) {
     play('error_004', .6);
     const has = Object.keys(P.bag).some(k => P.bag[k] > 0);
     await modal({ title: '피로도가 부족해요', body: `이 스테이지는 피로도 <b>${cost}</b>이 필요해요 (지금 ${Math.floor(P.fat.v)}).<br>사우나에서 쉬거나${has ? ' 가방의 간식을 먹으면' : ''} 회복돼요.<br><small>그냥 두면 15분에 1, 사우나에서 쉬기 중이면 10분에 1씩 차요.</small>`, ok: fbLeft() ? '피드백 보내고 풀 충전' : '알겠어요', cancel: fbLeft() ? '닫기' : null }).then(v => v && fbLeft() && sendFeedback());
     return false;
   }
-  P.fat.v -= cost; P.rest = false; useRentGame(); save();
-  const refund = firstTry(id) ? cost : 0;
+  if (id === FREE_ID) { P.rest = false; save(); } else { P.fat.v -= cost; P.rest = false; useRentGame(); save(); }
+  const refund = id !== FREE_ID && firstTry(id) ? cost : 0;
   play('maximize_006', .8);
   // 1) 전환 화면 (브롤 느낌: 사선 띠 + 스테이지 번호 + 미션 칩 + 캐릭터)
-  const tr = $('#trans'); tr.className = 'in'; const t0 = performance.now();
-  $('#trBig').innerHTML = [...`STAGE ${id}`].map((c, i) => `<span style="animation-delay:${.12 + i * .06}s">${c === ' ' ? '&nbsp;' : c}</span>`).join(''); $('#trName').textContent = s.ko;
-  $('#trMs').innerHTML = [`배달 ${s.goal}건`, `제한 ${Math.floor(s.time / 60)}:${String(s.time % 60).padStart(2, '0')}`, ...stageTasks(id).map(k => TASK_NAME[k]), ...s.stars.map(c => '★ ' + c.t)].map(t => `<span>${esc(t)}</span>`).join('');
-  setTimeout(() => play('confirmation_001', .6), 250); bgm('game');
+  const tr = $('#trans'); tr.className = 'in'; const t0 = performance.now(); document.body.classList.add('trOn'); sayBox.t = 0; if (sayBox.el) sayBox.el.className = ''; sayBox.anchor = null; // v9.15: 로비 말풍선이 전환 화면 위에 남지 않게
+  $('#trBig').innerHTML = [...(id === FREE_ID ? (gw ? 'CH.2' : '외전') : `STAGE ${id}`)].map((c, i) => `<span style="animation-delay:${.12 + i * .06}s">${c === ' ' ? '&nbsp;' : c}</span>`).join(''); $('#trName').textContent = s.ko;
+  $('#trMs').innerHTML = (id === FREE_ID ? ['미션 없음 · 시간 제한 없음', `${CITIES.find(c => c.id === s.city).name}에서 자유 배달`, '피로도 2분마다 1', '사고 나면 벌금!'] : [`배달 ${s.goal}건`, `제한 ${Math.floor(s.time / 60)}:${String(s.time % 60).padStart(2, '0')}`, ...stageTasks(id).map(k => taskName(k, id)), ...s.stars.map(c => '★ ' + c.t)]).map(t => `<span>${esc(t)}</span>`).join('');
+  setTimeout(() => play('confirmation_001', .6), 250); bgm(gw ? 'game2' : 'game');
   // 2) 그 사이 월드 준비
   await Promise.all([loadRest(), loadChar(charOf(P.char).file), ...PEDCH.map(loadChar)]);
   await new Promise(r => setTimeout(r, 60));
@@ -3851,11 +4468,12 @@ async function startStage(id) {
   P.city = s.city; P.min = s.min; P.day = s.day;
   P.cityObj = CITIES.find(c => c.id === s.city);
   game.run = { id, refund, t: 0, delivered: 0, temps: [], grades: [], bumps: 0, over: false, tasks: {} };
-  game.fuel = id >= 7 ? 55 : null; game.navTask = false; game.navKey = null; game.hunger = null; game.enterZ = null; game.fly = null; game.flyY = 0; game.evade = null; setTimeout(renderShield, 0); game.hungerDone = false; game.hungerArm = 0; hungerPop(false); if (stageTasks(id).includes('snack')) preVoice(charOf(P.char).id, 'hungry');
+  if (id === FREE_ID) Object.assign(game.run, { free: true, earn: 0, fines: 0, nextFat: FREE_T.fat, nextHunger: FREE_T.hunger, nextBill: FREE_T.bill, hungry: false });
+  game.fuel = id === FREE_ID ? 80 : id >= 7 ? 55 : null; game.navTask = false; game.navKey = null; game.hunger = null; game.enterZ = null; game.fly = null; game.flyY = 0; game.evade = null; setTimeout(renderShield, 0); game.hungerDone = false; game.hungerArm = 0; hungerPop(false); if (stageTasks(id).includes('snack')) preVoice(charOf(P.char).id, 'hungry');
   if (game.inside) closeInside();
   sayBox.t = 0; if (sayBox.el) sayBox.el.className = ''; sayBox.anchor = null; fadeVoice(.3); // 로비 말풍선이 스테이지에 남지 않게
   game.stageDef = s;
-  setupWorld(); updateSky();
+  setupWorld(); updateSky(); setupGates(id); setupRivals();
   $('#lobby').classList.add('hide'); $('#endS').classList.add('hide');
   document.body.classList.remove('tutOn'); Object.assign(game, { mode: 'play', paused: false, tut: null, noCars: false, order: null, jobs: [], orders: [], v: 0, phoneOpen: false, appOpen: true, hp: 100, crash: null, slide: null, accident: null, intro: null, invul: 2, shake: 0, ceremony: null, dialog: null, inside: null });
   game.riding = false; game.head = game.scooterHead; scooter.userData.phone.visible = true;
@@ -3865,14 +4483,14 @@ async function startStage(id) {
     game.pos.copy(p); game.head = fa; game.intro = { t: -1.1, p, face: fa, clip: null }; game.act = null; game.give = null; game.boost = { e: 100, on: false }; boostHeld = false; snaps.length = 0; game.rewind = null; document.body.classList.remove('rewinding'); }
   game.stage = 'choose'; game.jobs = []; game.nextOrder = .5; cam.yaw = game.head; cam.yawOff = 0; staff.visible = false;
   $('#hud').classList.remove('hide'); if (matchMedia('(pointer:coarse)').matches) $('#touch').classList.remove('hide');
-  $('#mNo').textContent = id; $('#mName').textContent = s.ko; renderGoals();
+  $('#mNo').textContent = id === FREE_ID ? (gw ? 'CH.2' : '외전') : id; $('#mName').textContent = s.ko; renderGoals();
   setObj('E 키(모바일: 폰)로 휴대폰을 열어 주문을 잡으세요');
   // 3) GO!
   // 카메라를 시작 연출 위치로 바로 옮겨 둔다
   { const it = game.intro; const pt = camera.aspect < 1, d0 = pt ? 15 : 17; camera.position.set(it.p.x + Math.sin(it.face) * d0, pt ? 6 : 5.2, it.p.z + Math.cos(it.face) * d0); camera.lookAt(it.p.x, 6.2, it.p.z); }
   const wait = Math.max(0, 750 - (performance.now() - t0));
   setTimeout(() => { const g = $('#trGo'); g.classList.remove('on'); void g.offsetWidth; g.classList.add('on'); play('confirmation_002', .8); }, wait);
-  setTimeout(() => { tr.className = 'out'; }, wait + 400);
+  setTimeout(() => { tr.className = 'out'; document.body.classList.remove('trOn'); }, wait + 400);
   setTimeout(() => { tr.className = 'hide'; $('#trGo').classList.remove('on'); }, wait + 800);
 }
 function condOk(c, r) {
@@ -3882,11 +4500,13 @@ function condOk(c, r) {
 }
 function renderGoals() {
   const s = stageDef(), r = game.run; if (!s) return;
-  $('#mGoals').innerHTML = `<span class="${r.delivered >= s.goal ? 'ok' : ''}">배달 ${r.delivered}/${s.goal}</span>` + stageTasks(s.id).map(k => `<span class="${r.tasks && r.tasks[k] ? 'ok' : ''}">${esc(TASK_NAME[k])}</span>`).join('') + s.stars.map(c => `<span class="${condOk(c, r) ? 'ok' : ''}">★ ${esc(c.t)}</span>`).join('');
+  if (r.free) { $('#mGoals').innerHTML = `<span>배달 ${r.delivered}건</span><span class="ok">수입 ${Math.round(r.earn).toLocaleString('ko-KR')}</span>${r.fines ? `<span class="bad">벌금 ${r.fines.toLocaleString('ko-KR')}</span>` : ''}<span>피로도 ${Math.floor(P.fat.v)}</span>${r.hungry ? '<span>배고픔!</span>' : ''}`; return; }
+  $('#mGoals').innerHTML = `<span class="${r.delivered >= s.goal ? 'ok' : ''}">배달 ${r.delivered}/${s.goal}</span>` + stageTasks(s.id).map(k => `<span class="${r.tasks && r.tasks[k] ? 'ok' : ''}">${esc(taskName(k, s.id))}</span>`).join('') + s.stars.map(c => `<span class="${condOk(c, r) ? 'ok' : ''}">★ ${esc(c.t)}</span>`).join('');
 }
 function stageTick(dt) {
   const r = game.run, s = stageDef(); if (!r || r.over) return;
   if (!game.ceremony && !game.intro && !game.dialog && !game.tut) r.t += dt;
+  if (r.free) { freeTick(dt); return; }
   const left = Math.max(0, s.time - r.t), e = $('#mTime');
   e.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`; e.classList.toggle('warn', left < 30);
   if ((stageTick.k = (stageTick.k || 0) + dt) > .5) { stageTick.k = 0; renderGoals(); }
@@ -3910,7 +4530,7 @@ function stageClear() {
   save();
   endScreen(`<div><div class="t">CLEAR!</div><div class="stars">${got.map(g => `<i class="${g ? 'got' : ''}">★</i>`).join('')}</div>
     <div class="conds"><div><span>배달 ${s.goal}건 완료</span><span class="y">✔</span></div>${s.stars.map((c, i) => `<div><span>${esc(c.t)}</span><span class="${got[i + 1] ? 'y' : 'n'}">${got[i + 1] ? '✔' : '✘'}</span></div>`).join('')}</div>
-    <div class="rw">보상 ${goldTag(reward)} · <img class="dic" src="art/ui/dia.png" alt="다이아">${dia}${newStars ? ` · 새 별 +${newStars}` : ''}${back ? `<br>첫 클리어 보상: 피로도 +${back} 환급` : ''}${unlocked.length ? '<br>해금: ' + unlocked.map(u => esc(u.name)).join(', ') : ''}</div>
+    <div class="rw">보상 ${goldTag(reward)} · <img class="dic" src="art/ui/dia.png" alt="다이아">${dia}${newStars ? ` · 새 별 +${newStars}` : ''}${back ? `<br>첫 클리어 보상: 피로도 +${back} 환급` : ''}${unlocked.length ? '<br>해금: ' + unlocked.map(u => esc(u.name)).join(', ') : ''}${first && freeOpen() && STAGES.every(x => x.id === s.id || P.stars[x.id] > 0) ? '<br><b>외전 「프리랜서 라이더」가 열렸어요!</b> (스테이지 탭)' : ''}</div>
     <div class="row">${STAGES.find(x => x.id === s.id + 1) ? '' : `<button class="gbtn red" id="eEnd">엔딩 보기 ▶</button>`}<button class="gbtn ${STAGES.find(x => x.id === s.id + 1) ? 'red' : 'blue'}" id="eLobby">확인</button></div></div>`);
   $('#endS').querySelectorAll('.stars i').forEach((el, i) => setTimeout(() => { el.classList.add('pop'); if (el.classList.contains('got')) play('confirmation_001', .7); }, 400 + i * 380));
   play('confirmation_002', .5); jingle('win'); bgm(null);
@@ -3924,7 +4544,7 @@ window.stageFail = function stageFail(why, acc) {
   play('error_004'); jingle('fail'); bgm(null); $('#eRe').onclick = () => startStage(s.id); $('#eLobby').onclick = openLobby; if ($('#eRw')) $('#eRw').onclick = useRewind;
   hideNav(); $('#food').classList.add('hide'); if (game.tut && game.mode !== 'play') { game.tut = null; document.body.classList.remove('tutOn'); } renderTut(); $('#result').classList.add('hide'); confetti.visible = false;
 };
-$('#bQuit').onclick = () => { game.paused = false; $('#pauseM').classList.add('hide'); if (ac) ac.resume(); if (game.run && !game.run.over) { game.run.over = true; } openLobby(); };
+$('#bQuit').onclick = () => { game.paused = false; $('#pauseM').classList.add('hide'); document.body.classList.remove('paused'); if (ac) ac.resume(); if (game.run && game.run.free && !game.run.over) { freeEnd('그만하기'); return; } if (game.run && !game.run.over) { game.run.over = true; } openLobby(); };
 $('#bSound').onclick = () => openSettings();
 addEventListener('pointerdown', () => { initAudio(); if (game.mode === 'title') bgm('lobby'); }, { once: true });
 /* v9.8 홈 화면에 추가: 링크(카톡·인스타·브라우저)로 들어와 PLAY를 누르면 '잠깐!' 팝업 → 방법 안내 또는 바로 설치. 홈 화면 앱으로 처음 열면 100 다이아 */
@@ -3987,7 +4607,7 @@ function gfxTick(dt) {
 let _gfxLast = 0;
 function loop(now) {
   requestAnimationFrame(loop);
-  { const d = _gfxLast ? (now - _gfxLast) / 1000 : 0; _gfxLast = now; gfxTick(d); try { ctlTick(Math.min(d, .1)); } catch (e) {} }
+  { const d = _gfxLast ? (now - _gfxLast) / 1000 : 0; _gfxLast = now; gfxTick(d); try { ctlModeTick(); ctlTick(Math.min(d, .1)); } catch (e) {} }
   if (canvas.clientWidth !== _rsW || canvas.clientHeight !== _rsH) resize();
   let dt = Math.min(.05, (now - last) / 1000); last = now;
   if (game.slowmo > 0) { game.slowmo -= dt; dt *= .35; }
@@ -4015,10 +4635,11 @@ function buildTitleCrew() {
   const c = city.center, w = B / 2 - 3, doorX = (c.front ?? c.cx - w / 2) - 1.6;
   const g = titleCrew.g = new THREE.Group(); scene.add(g);
   titleCrew.base = new THREE.Vector3(doorX - 3.2, 0, c.cz);
-  CHARS.forEach(async (ch, i) => {
+  const TC = CHARS.filter(x => x.nu); // v9.17 타이틀엔 새 캐릭터 넷
+  TC.forEach(async (ch, i) => {
     await loadChar(ch.file); if (game.mode !== 'title') return;
     const h = makeHero(ch.file, 2.1); if (!h) return;
-    const k = i - (CHARS.length - 1) / 2, z = c.cz + k * 1.75, x = doorX - 3.2 - Math.abs(k) * .55;
+    const k = i - (TC.length - 1) / 2, z = c.cz + k * 1.75, x = doorX - 3.2 - Math.abs(k) * .55;
     h.position.set(x, .3, z); h.rotation.y = -Math.PI / 2 + k * -.12; h.userData.k = k;
     h.userData.mixer.update(Math.random() * 2); h.userData.play('wave', 0, .9 + Math.random() * .25);
     h.userData.ch = ch; h.userData.next = 2 + Math.random() * 5; g.add(h); titleCrew.heroes.push(h);
