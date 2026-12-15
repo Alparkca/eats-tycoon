@@ -2090,6 +2090,7 @@ function deliver() {
   const stars = Math.round((1 + score * 4) * 2) / 2;
   const tax = Math.round(o.fee * TAX / 10) * 10, net = o.fee - tax, debtPay = Math.min(P.debt || 0, net); o.net = net - debtPay; o.tax = tax; o.debtPay = debtPay;
   P.debt = (P.debt || 0) - debtPay; P.money += net - debtPay; if (game.run && game.run.free) game.run.earn = (game.run.earn || 0) + net - debtPay; P.done++; P.rate += stars; save();
+  { const nx = nextScoot(); if (nx && P.money >= nx.price && !P.tipScootT) { P.tipScootT = true; save(); setTimeout(() => { toast(`${won(nx.price)} 돌파! 로비 차고에서 '${nx.name}'을(를) 살 수 있어요`); toastT = 4; }, 1800); } }
   play(o.temp >= 65 ? 'thanks_good' : 'thanks_bad');
   custSay(o, o.temp >= 65); // 65% 이상이면 손님은 언제나 만족
   setTimeout(() => play('confirmation_001', .8), 600);
@@ -3178,7 +3179,8 @@ function update(dt) {
     if (sc.fly && !P.flyTip && boostOk() && !locked) { P.flyTip = true; save(); toast(matchMedia('(pointer:coarse)').matches ? '스카이 윙: 로켓 버튼을 빠르게 두 번 누르면 하늘을 날아요!' : '스카이 윙: Shift를 빠르게 두 번 누르면 하늘을 날아요!'); toastT = 4.5; }
     if (game.flyReq && game.t - game.flyReq > .5) game.flyReq = 0;
     if (sc.fly && game.flyReq && !noFuel && boostOk() && !locked && !game.fly && B.e > 15 && Math.abs(game.v) > 6) { game.flyReq = 0; startFly(sc); if (game.fly) B.e = Math.max(0, B.e - 25); }
-    const bOn = !game.fly && bWant && B.e > (B.on ? 0 : 15);
+    if (!bWant) B.dry = false; else if (B.on && B.e <= .5) B.dry = true; // v9.26: 다 쓰면 버튼을 뗐다 다시 눌러야 켜짐(켜졌다 꺼졌다 반복하며 속도·시야가 출렁이던 문제)
+    const bOn = !game.fly && bWant && !B.dry && B.e > (B.on ? 0 : 15);
     if (bOn && !B.on) { play('maximize_006', .9); B.fx = .6; emote('excited', 1.5); highlight('boost', '부스터로 도심 질주!', .7); }
     B.on = bOn; B.e = clamp(B.e + (bOn ? -(sc.bd || 34) : 11) * dt, 0, 100);
     game.padT = Math.max(0, (game.padT || 0) - dt);
@@ -3355,11 +3357,12 @@ function syncModels(dt) {
   if (staff.userData.tp) staff.userData.tp.position.y = game.dialog ? Math.abs(Math.sin(game.t * 6)) * .25 : 0;
 }
 // 카메라가 건물 안으로 들어가지 않게: 캐릭터→카메라 선을 따라가다 건물에 닿기 직전에서 멈춤
-function camAvoid(from, to) {
+function camAvoid(from, to, dt = .016) {
   const inB = (x, z) => city.builds.some(b => x > b.x0 - .6 && x < b.x1 + .6 && z > b.z0 - .6 && z < b.z1 + .6);
   const n = 18; let ok = 0;
   for (let k = 1; k <= n; k++) { const f = k / n, x = from.x + (to.x - from.x) * f, z = from.z + (to.z - from.z) * f; if (inB(x, z)) break; ok = f; }
-  if (ok < 1) { const f = Math.max(.25, ok); to.x = from.x + (to.x - from.x) * f; to.z = from.z + (to.z - from.z) * f; to.y = Math.max(to.y * (.6 + .4 * f), 2.2); }
+  const tf = ok < 1 ? Math.max(.25, ok) : 1, dt0 = Math.min(.05, dt); cam.avF = (cam.avF ?? 1) + (tf - (cam.avF ?? 1)) * Math.min(1, dt0 * (tf < (cam.avF ?? 1) ? 10 : 2.5)); // v9.26: 건물 피하기 부드럽게(갑자기 내려앉지 않게)
+  const f = cam.avF; if (f < .999) { to.x = from.x + (to.x - from.x) * f; to.z = from.z + (to.z - from.z) * f; to.y = Math.max(to.y * (.6 + .4 * f), 2.2); }
 }
 const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 function treeCull() { // 카메라와 캐릭터 사이(또는 카메라 바로 옆)의 가로수는 잠깐 숨긴다
@@ -3422,19 +3425,20 @@ function updateCamera(dt) {
       cam.yaw += dh * Math.min(1, dt * 3);
       if (!cam.drag && game.t - cam.lastDrag > 1.5 && Math.abs(game.v) > 3) cam.yawOff *= Math.max(0, 1 - dt * 1.5);
     }
-    const yaw = cam.yaw + cam.yawOff, d = (cam.dist + (game.riding ? Math.abs(game.v) * .08 : -.5) + (game.crash ? 5 : 0)) * (camera.aspect < 1 ? 1.35 : 1); // 세로 화면은 시야가 좁아 더 멀리
+    cam.vs = lerp(cam.vs ?? 0, game.riding ? Math.abs(game.v) : 0, Math.min(1, dt * 1.2)); // v9.26: 속도가 출렁여도 카메라 거리·높이는 천천히
+    const yaw = cam.yaw + cam.yawOff, d = (cam.dist + (game.riding ? cam.vs * .08 : -.5) + (game.crash ? 5 : 0)) * (camera.aspect < 1 ? 1.35 : 1); // 세로 화면은 시야가 좁아 더 멀리
     const hd = Math.cos(cam.pitch) * d;
     const fy = game.fly ? (game.flyY || 0) : 0;
     const wide = clamp((camera.aspect - 1.45) / .7, 0, 1), ahead = 2 + wide * (game.riding ? 7 : 2.5); // 가로 화면은 위아래가 좁아 앞을 더 멀리 보게
     camPos.set(game.pos.x - Math.sin(yaw) * hd, 1.4 + Math.sin(cam.pitch) * d * (1 - .22 * wide) + fy * .85, game.pos.z - Math.cos(yaw) * hd);
-    camLook.set(game.pos.x + Math.sin(yaw) * ahead, 1.6 + fy + wide * .2, game.pos.z + Math.cos(yaw) * ahead); if (!fy) camAvoid(game.pos, camPos);
+    camLook.set(game.pos.x + Math.sin(yaw) * ahead, 1.6 + fy + wide * .2, game.pos.z + Math.cos(yaw) * ahead); if (!fy) camAvoid(game.pos, camPos, dt);
   }
   const k = Math.min(1, dt * (game.enterZ ? 12 : game.phoneOpen ? 7 : cam.drag ? 14 : 6));
-  const spr = game.riding && !game.phoneOpen && !c ? clamp(Math.abs(game.v) / SCOOTERS.find(s => s.id === P.scoot).top, 0, 1) : 0;
-  camera.fov = lerp(camera.fov, 60 + spr * 20 + (game.boost && game.boost.on ? 10 : 0), Math.min(1, dt * 3)); camera.updateProjectionMatrix();
+  const spr = game.riding && !game.phoneOpen && !c ? clamp((cam.vs ?? Math.abs(game.v)) / SCOOTERS.find(s => s.id === P.scoot).top, 0, 1) : 0;
+  camera.fov = lerp(camera.fov, 60 + spr * 20 + (game.boost && game.boost.on ? 10 : 0), Math.min(1, dt * 1.5)); camera.updateProjectionMatrix();
   camera.position.lerp(camPos, k);
   if (game.shake > 0) camera.position.add(new THREE.Vector3((Math.random() - .5) * game.shake, (Math.random() - .5) * game.shake * .7, (Math.random() - .5) * game.shake));
-  if (spr > .6 && !isCoarse) { const tt = performance.now() / 1000; camera.position.y += Math.sin(tt * 9) * .012 * spr; } // v9.10: 매 프레임 무작위 흔들림 → 모바일 떨림 원인이라 제거(PC는 부드러운 진동만)
+  // v9.26 사용자 요청(시야가 위아래로 일렁임): 달릴 때 위아래 진동 없앰
   if (!camera.userData.look) camera.userData.look = camLook.clone();
   camera.userData.look.lerp(camLook, k);
   camera.lookAt(camera.userData.look); treeCull(); tickGasBeam(); tickShield(Math.min(.05, dt));
@@ -4490,7 +4494,15 @@ function openLobby() {
   if (sayBox.el) sayBox.el.className = '';
   ensureP(); regenFat(); save();
   $('#lobby').classList.remove('hide'); initPreview(); chSel = P.char; gSel.scoot = P.scoot; gSel.skin = P.skin; gSel.kind = 'scoot'; gSel.id = P.scoot; renderLobby(); setPage(0, false);
-  setTimeout(() => checkRent().then(checkBills).then(a2hsReward).then(() => { if (game.mode === 'lobby') renderLobby(); }), 900);
+  setTimeout(() => checkRent().then(checkBills).then(a2hsReward).then(scootTip).then(() => { if (game.mode === 'lobby') renderLobby(); }), 900);
+}
+// v9.26 사용자 요청: 12만 골드가 넘으면 스쿠터를 살 수 있다고 알려 줌(처음 한 번)
+const nextScoot = () => { ensureP(); return SCOOTERS.find(x => x.price > 0 && !x.dia && !P.owned.includes(x.id)) || null; };
+async function scootTip() {
+  const nx = nextScoot(); if (!nx || nx.id !== 'b125' || P.money < nx.price || P.tipScoot || game.mode !== 'lobby') return;
+  P.tipScoot = true; save(); const cur = SCOOTERS.find(x => x.id === P.scoot) || SCOOTERS[0];
+  const go = await modal({ title: '새 스쿠터를 살 수 있어요!', body: `<p style="margin:4px 0">모은 돈이 <b>${won(nx.price)}</b>을 넘었어요.<br>차고에서 <b>${esc(nx.name)}</b>(으)로 바꾸면<br>최고속도 ${cur.top * 3} → <b>${nx.top * 3}km/h</b>, 부스터도 더 오래가요.</p>`, ok: '차고로 가기', cancel: '나중에', icon: `<img src="${scootThumb(nx.id)}" alt="" style="width:80px">` });
+  if (go && game.mode === 'lobby') { Object.assign(gSel, { kind: 'scoot', id: nx.id, scoot: nx.id }); setPage(3); renderGarage(); }
 }
 $('#lSound').onclick = () => openSettings();
 async function openSettings() {

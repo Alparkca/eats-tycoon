@@ -1148,6 +1148,6 @@ if(ios&&/Safari/i.test(ua)&&!/CriOS|FxiOS|EdgiOS/i.test(ua)){try{if(localStorage
 (function(){var f=false;try{f=window.top!==window.self}catch(e){f=true}
 if(!f&&'serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(r){r.update&&r.update();}).catch(function(){});fetch('index.html',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var m=t.match(/game\.js\?v=([0-9.]+)/),cur=(document.querySelector('script[src*="game.js?v="]')||{}).src||'';if(m&&!cur.endsWith('v='+m[1])&&!sessionStorage.getItem('eats_rl')){sessionStorage.setItem('eats_rl','1');location.reload();}}).catch(function(){})});})();
 </script>
-<script type="module" src="game.js?v=9.25"></script>
+<script type="module" src="game.js?v=9.26"></script>
 </body>
 </html>
